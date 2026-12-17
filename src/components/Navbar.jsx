@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { CATEGORIES_LIST } from '../data/templatesData';
 import { BUSINESS_CONFIG } from '../config/businessConfig';
+import { apiRequest } from '../utils/apiClient';
 import NotificationBell from './lifecycle/NotificationBell';
 
 export default function Navbar() {
@@ -43,6 +44,19 @@ export default function Navbar() {
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // Autonomous background heartbeat tick every 60s
+  useEffect(() => {
+    const runPulse = () => {
+      apiRequest('/api/automation/heartbeat-tick', { method: 'POST', body: '{}' }).catch(() => {});
+    };
+    const initial = setTimeout(runPulse, 4000);
+    const interval = setInterval(runPulse, 60000);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+    };
   }, []);
 
   // Prevent background scrolling when mobile/tablet drawer is open
@@ -574,15 +588,15 @@ export default function Navbar() {
           width: 7px;
           height: 7px;
           border-radius: 50%;
-          background-color: #22D3EE;
+          background-color: #EAD18A;
           display: inline-block;
-          box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
+          box-shadow: 0 0 10px rgba(234, 209, 138, 0.9);
         }
         .status-dot-sm {
           width: 6px;
           height: 6px;
           border-radius: 50%;
-          background-color: #22D3EE;
+          background-color: #C8A24A;
           display: inline-block;
         }
         .status-divider {
@@ -602,11 +616,11 @@ export default function Navbar() {
           display: inline-flex;
           align-items: center;
           gap: 0.35rem;
-          padding: 0.22rem 0.7rem;
-          background-color: rgba(37, 99, 235, 0.12);
-          border: 1px solid rgba(37, 99, 235, 0.35);
+          padding: 0.2rem 0.68rem;
+          background-color: rgba(200, 162, 74, 0.14);
+          border: 1px solid rgba(200, 162, 74, 0.42);
           border-radius: 9999px;
-          color: #E2E8F0;
+          color: #F3DE9D;
           font-size: 0.72rem;
           font-weight: 600;
           cursor: pointer;
@@ -614,53 +628,54 @@ export default function Navbar() {
           text-decoration: none;
         }
         .currency-toggle-btn:hover {
-          background-color: rgba(37, 99, 235, 0.24);
-          border-color: #22D3EE;
+          background-color: rgba(200, 162, 74, 0.28);
+          border-color: #EAD18A;
           color: #FFFFFF;
         }
 
-        /* Main Header */
+        /* Main Header (Luxury White Pearl & Brushed Gold) */
         .main-header {
           position: sticky;
           top: 0;
           z-index: 1000;
-          background-color: rgba(11, 18, 32, 0.85);
+          background-color: rgba(255, 255, 255, 0.95);
           backdrop-filter: blur(18px);
           -webkit-backdrop-filter: blur(18px);
-          border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+          border-bottom: 1px solid rgba(200, 162, 74, 0.28);
+          box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
           transition: all 0.25s ease;
           width: 100%;
         }
         .main-header.header-scrolled {
-          background-color: rgba(11, 18, 32, 0.96);
-          border-bottom: 1px solid rgba(37, 99, 235, 0.35);
-          box-shadow: 0 12px 32px rgba(2, 6, 23, 0.75);
+          background-color: rgba(253, 251, 247, 0.98);
+          border-bottom: 1px solid rgba(200, 162, 74, 0.45);
+          box-shadow: 0 10px 28px rgba(150, 112, 27, 0.12);
         }
         .header-container {
-          max-width: 1400px;
+          max-width: 1380px;
           width: 100%;
           margin: 0 auto;
-          padding: 0 clamp(1rem, 2vw, 2rem);
+          padding: 0 clamp(0.85rem, 1.8vw, 1.65rem);
           display: flex;
           align-items: center;
           justify-content: space-between;
           box-sizing: border-box;
-          height: 4.25rem;
-          gap: 1rem;
+          height: 3.9rem;
+          gap: 0.75rem;
         }
 
         /* Brand Logo */
         .brand-logo-wrap {
           display: flex;
           align-items: center;
-          gap: 0.75rem;
+          gap: 0.7rem;
           cursor: pointer;
           user-select: none;
           flex-shrink: 0;
         }
         .brand-emblem {
-          width: 36px;
-          height: 36px;
+          width: 34px;
+          height: 34px;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -673,18 +688,18 @@ export default function Navbar() {
         }
         .brand-name {
           font-family: var(--font-display);
-          font-weight: 800;
-          font-size: 1.15rem;
-          letter-spacing: 0.02em;
+          font-weight: 900;
+          font-size: 1.08rem;
+          letter-spacing: 0.03em;
           line-height: 1.1;
-          color: #ffffff;
+          color: #0F172A !important;
           white-space: nowrap;
         }
         .brand-tagline {
-          font-size: 0.65rem;
-          color: #a1a1aa;
-          font-weight: 600;
-          letter-spacing: 0.12em;
+          font-size: 0.6rem;
+          color: #96701B !important;
+          font-weight: 700;
+          letter-spacing: 0.14em;
           white-space: nowrap;
         }
 
@@ -692,16 +707,16 @@ export default function Navbar() {
         .nav-desktop-links {
           display: flex;
           align-items: center;
-          gap: clamp(0.5rem, 1.2vw, 1.4rem);
-          font-size: clamp(0.82rem, 0.9vw, 0.9rem);
-          font-weight: 500;
+          gap: clamp(0.35rem, 0.9vw, 1.05rem);
+          font-size: clamp(0.79rem, 0.85vw, 0.86rem);
+          font-weight: 600;
           margin: 0 auto;
           flex-shrink: 0;
         }
         .nav-text-btn {
-          color: #94A3B8;
-          font-weight: 500;
-          padding: 0.45rem 0.35rem;
+          color: #334155;
+          font-weight: 600;
+          padding: 0.42rem 0.32rem;
           transition: color 0.18s ease;
           background: transparent;
           border: none;
@@ -711,59 +726,59 @@ export default function Navbar() {
           position: relative;
         }
         .nav-text-btn:hover {
-          color: #FFFFFF;
+          color: #96701B;
         }
         .nav-text-btn.active {
-          color: #22D3EE;
-          font-weight: 700;
+          color: #96701B;
+          font-weight: 800;
         }
         .nav-text-btn.active::after {
           content: '';
           position: absolute;
-          left: 0.35rem;
-          right: 0.35rem;
+          left: 0.25rem;
+          right: 0.25rem;
           bottom: 0;
           height: 2px;
           border-radius: 9999px;
-          background: linear-gradient(90deg, #2563EB, #22D3EE);
+          background: linear-gradient(90deg, #C8A24A, #96701B);
         }
 
         /* Right Actions */
         .nav-actions-desktop {
           display: flex;
           align-items: center;
-          gap: 0.65rem;
+          gap: 0.5rem;
           flex-shrink: 0;
         }
         .livechat-btn-desktop, .whatsapp-btn-desktop {
           display: inline-flex;
           align-items: center;
-          gap: 0.4rem;
-          color: #ffffff;
-          font-size: 0.8rem;
-          font-weight: 600;
-          padding: 0.48rem 0.75rem;
+          gap: 0.38rem;
+          color: #0F172A;
+          font-size: 0.78rem;
+          font-weight: 700;
+          padding: 0.44rem 0.72rem;
           border-radius: var(--radius-sm);
-          background-color: rgba(255, 255, 255, 0.04);
-          border: 1px solid rgba(255, 255, 255, 0.14);
+          background-color: #FDFBF7;
+          border: 1px solid rgba(200, 162, 74, 0.4);
           cursor: pointer;
           transition: all 0.2s ease;
           white-space: nowrap;
           text-decoration: none;
         }
         .livechat-btn-desktop:hover, .whatsapp-btn-desktop:hover {
-          background-color: rgba(255, 255, 255, 0.08);
-          border-color: rgba(255, 255, 255, 0.3);
+          background-color: #F7F1E3;
+          border-color: #96701B;
         }
         .user-auth-cluster {
           display: inline-flex;
           align-items: center;
-          background-color: rgba(255, 255, 255, 0.04);
-          border: 1px solid rgba(255, 255, 255, 0.14);
+          background-color: #0F172A;
+          border: 1px solid rgba(200, 162, 74, 0.48);
           border-radius: var(--radius-sm);
           overflow: visible;
           position: relative;
-          height: 34px;
+          height: 33px;
         }
         .user-badge-btn {
           display: inline-flex;
@@ -821,36 +836,40 @@ export default function Navbar() {
           background-color: rgba(255, 255, 255, 0.1);
         }
         .signin-btn {
-          color: #a1a1aa;
-          font-weight: 600;
-          font-size: 0.82rem;
-          padding: 0.45rem 0.75rem;
+          color: #0F172A;
+          font-weight: 700;
+          font-size: 0.8rem;
+          padding: 0.42rem 0.72rem;
+          border: 1px solid rgba(200, 162, 74, 0.38);
+          border-radius: var(--radius-sm);
+          background: #FFFFFF;
           cursor: pointer;
-          transition: color 0.2s ease;
+          transition: all 0.2s ease;
         }
         .signin-btn:hover {
-          color: #ffffff;
+          color: #96701B;
+          border-color: #C8A24A;
+          background: #FDFBF7;
         }
         .start-project-nav-btn {
           display: inline-flex;
           align-items: center;
-          gap: 0.45rem;
-          padding: 0.55rem 1.2rem;
-          font-size: 0.84rem;
-          font-weight: 700;
-          color: #FFFFFF;
-          background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
-          border: 1px solid rgba(96, 165, 250, 0.45);
+          gap: 0.4rem;
+          padding: 0.5rem 1.05rem;
+          font-size: 0.81rem;
+          font-weight: 800;
+          color: #0F172A;
+          background: linear-gradient(135deg, #F3DE9D 0%, #D4AF37 55%, #C8A24A 100%);
+          border: 1px solid rgba(150, 112, 27, 0.45);
           border-radius: var(--radius-sm);
-          box-shadow: 0 4px 16px rgba(37, 99, 235, 0.35);
+          box-shadow: 0 4px 14px rgba(200, 162, 74, 0.34);
           cursor: pointer;
           transition: all 0.2s ease;
           white-space: nowrap;
         }
         .start-project-nav-btn:hover {
-          background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%);
-          border-color: #22D3EE;
-          box-shadow: 0 8px 24px rgba(37, 99, 235, 0.5);
+          background: linear-gradient(135deg, #FAE9B6 0%, #E0BE53 100%);
+          box-shadow: 0 8px 20px rgba(200, 162, 74, 0.48);
           transform: translateY(-1px);
         }
 
@@ -879,21 +898,21 @@ export default function Navbar() {
           align-items: center;
           justify-content: center;
           border-radius: var(--radius-sm);
-          background-color: rgba(255, 255, 255, 0.05);
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          color: #ffffff;
+          background-color: #FDFBF7;
+          border: 1px solid rgba(200, 162, 74, 0.42);
+          color: #0F172A;
           cursor: pointer;
           text-decoration: none;
         }
         .tablet-start-btn {
           display: inline-flex;
           align-items: center;
-          padding: 0.5rem 0.95rem;
-          font-size: 0.82rem;
-          font-weight: 700;
-          color: #000000;
-          background: #ffffff;
-          border: 1px solid #ffffff;
+          padding: 0.48rem 0.92rem;
+          font-size: 0.8rem;
+          font-weight: 800;
+          color: #0F172A;
+          background: linear-gradient(135deg, #F3DE9D 0%, #D4AF37 100%);
+          border: 1px solid rgba(150, 112, 27, 0.45);
           border-radius: var(--radius-sm);
           cursor: pointer;
         }
@@ -903,9 +922,9 @@ export default function Navbar() {
           display: flex;
           align-items: center;
           justify-content: center;
-          color: #ffffff;
-          background-color: rgba(255, 255, 255, 0.05);
-          border: 1px solid rgba(255, 255, 255, 0.15);
+          color: #0F172A;
+          background-color: #FDFBF7;
+          border: 1px solid rgba(200, 162, 74, 0.42);
           border-radius: var(--radius-sm);
           cursor: pointer;
         }
@@ -923,9 +942,9 @@ export default function Navbar() {
           display: flex;
           align-items: center;
           justify-content: center;
-          background-color: rgba(255, 255, 255, 0.05);
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          color: #ffffff;
+          background-color: #FDFBF7;
+          border: 1px solid rgba(200, 162, 74, 0.42);
+          color: #0F172A;
           cursor: pointer;
           text-decoration: none;
         }

@@ -122,23 +122,24 @@ export default function HomePage() {
   return (
     <div style={{ color: 'var(--text-main)', overflowX: 'hidden' }}>
       {/* ====================================================================
-          1. PREMIUM HERO SECTION (MIDNIGHT NAVY #0B1220)
+          1. PREMIUM HERO SECTION (LUXURY IVORY WHITE & CHAMPAGNE GOLD CONTRAST)
          ==================================================================== */}
       <section style={{
         position: 'relative',
-        paddingTop: 'clamp(3rem, 6vw, 5rem)',
-        paddingBottom: 'clamp(4rem, 7vw, 5.5rem)',
-        backgroundColor: '#0B1220',
+        paddingTop: 'clamp(2.5rem, 5vw, 4.25rem)',
+        paddingBottom: 'clamp(3.25rem, 6vw, 4.75rem)',
+        background: 'linear-gradient(155deg, #090D16 0%, #111827 55%, #161F30 100%)',
+        borderBottom: '1px solid rgba(200, 162, 74, 0.28)',
         overflow: 'hidden'
       }}>
-        {/* Subtle Ambient Glows */}
+        {/* Subtle Champagne Gold Ambient Glows */}
         <div style={{
           position: 'absolute',
           top: '-18%',
-          left: '18%',
+          left: '16%',
           width: '620px',
           height: '420px',
-          background: 'radial-gradient(circle, rgba(37, 99, 235, 0.24), transparent 70%)',
+          background: 'radial-gradient(circle, rgba(200, 162, 74, 0.22), transparent 70%)',
           pointerEvents: 'none'
         }} />
         <div style={{
@@ -147,7 +148,7 @@ export default function HomePage() {
           right: '8%',
           width: '520px',
           height: '380px',
-          background: 'radial-gradient(circle, rgba(34, 211, 238, 0.14), transparent 70%)',
+          background: 'radial-gradient(circle, rgba(255, 255, 255, 0.08), transparent 68%)',
           pointerEvents: 'none'
         }} />
 

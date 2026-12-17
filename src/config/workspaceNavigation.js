@@ -82,6 +82,14 @@ export function getAdminNavigationGroups(counts = {}) {
       domain: 'finance',
       items: [
         {
+          id: 'automation-hub',
+          label: '24/7 AI Concierge & ML Automation',
+          badge: 'Live AI',
+          badgeTone: 'amber',
+          shortDesc: 'Configure per-second/minute platform automations, 24/7 Customer AI Architect auto-responder, ML lead scoring & scheduled DB maintenance.',
+          steps: ['Choose Founder Presence Mode (Auto when offline / Co-Pilot)', 'Inspect ML lead priority rankings & trigger full automation sweep']
+        },
+        {
           id: 'founder-os',
           label: 'Founder P&L, Runway & Compliance',
           shortDesc: 'CEO cockpit combining real collected cash vs contracted revenue, expenses, salaries, GST, pending approvals, and Indian regulatory checklists.',

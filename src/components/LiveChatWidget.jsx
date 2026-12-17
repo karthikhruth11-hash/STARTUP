@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { BUSINESS_CONFIG } from '../config/businessConfig';
 import { useApp } from '../context/AppContext';
+import { apiRequest } from '../utils/apiClient';
 import { 
   getGuestThreadId, 
   getChatThread, 
@@ -32,13 +33,15 @@ import {
 } from '../utils/liveChatService';
 
 export default function LiveChatWidget() {
-  const { currentUser } = useApp();
+  const { currentUser, navigateTo, openStartProjectModal } = useApp();
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'info'
   const [threadId, setThreadId] = useState(() => getGuestThreadId());
   const [thread, setThread] = useState(() => getChatThread(threadId));
   const [inputText, setInputText] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [aiThinking, setAiThinking] = useState(false);
+  const [aiActions, setAiActions] = useState([]);
 
   // Guest details form state
   const [guestName, setGuestName] = useState(currentUser?.name || '');
@@ -114,16 +117,51 @@ export default function LiveChatWidget() {
   // Unread badge count
   const unreadCount = thread?.unreadByCustomer || 0;
 
+  // 24/7 Autonomous AI Concierge Reply when Founder is unavailable or instant mode active
+  const triggerAiConciergeReply = async (messageText) => {
+    setAiThinking(true);
+    try {
+      const res = await apiRequest('/api/public/ai-concierge', {
+        method: 'POST',
+        body: JSON.stringify({
+          message: messageText,
+          threadId,
+          customerName: guestName || currentUser?.name || 'Website Visitor',
+          customerEmail: guestEmail || currentUser?.email || '',
+          customerPhone: guestPhone || currentUser?.phone || '',
+          projectInterest: guestProject
+        })
+      });
+      if (res?.responded && res?.reply) {
+        sendChatMessage({
+          threadId,
+          sender: 'admin',
+          senderName: 'KARVAN AI Architect (24/7 Auto-Concierge)',
+          text: res.reply,
+          type: 'text'
+        });
+        if (Array.isArray(res.quickActions)) setAiActions(res.quickActions);
+        if (soundEnabled) playChatNotificationSound();
+        setThread(getChatThread(threadId));
+      }
+    } catch {
+      // Never break user message flow if backend temporarily offline
+    } finally {
+      setAiThinking(false);
+    }
+  };
+
   // Handle Send Text Message
   const handleSendMessage = (e) => {
     if (e) e.preventDefault();
     if (!inputText.trim()) return;
+    const textToSend = inputText;
 
     sendChatMessage({
       threadId,
       sender: 'customer',
       senderName: guestName || currentUser?.name || 'Website Visitor',
-      text: inputText,
+      text: textToSend,
       type: 'text',
       customerInfo: {
         name: guestName || currentUser?.name || 'Website Visitor',
@@ -136,6 +174,7 @@ export default function LiveChatWidget() {
     setInputText('');
     const fresh = getChatThread(threadId);
     setThread(fresh);
+    triggerAiConciergeReply(textToSend);
   };
 
   // Quick inquiry trigger
@@ -155,6 +194,7 @@ export default function LiveChatWidget() {
     });
     const fresh = getChatThread(threadId);
     setThread(fresh);
+    triggerAiConciergeReply(topicText);
   };
 
   // -------------------------------------------------------------
@@ -303,32 +343,31 @@ export default function LiveChatWidget() {
               display: 'inline-flex',
               alignItems: 'center',
               gap: '0.55rem',
-              backgroundColor: '#0f172a',
-              border: '1px solid rgba(99, 102, 241, 0.4)',
-              color: '#ffffff',
-              padding: '0.6rem 1.15rem',
+              background: 'linear-gradient(135deg, #FFFFFF 0%, #FDFBF7 100%)',
+              border: '1px solid rgba(200, 162, 74, 0.72)',
+              color: '#0F172A',
+              padding: '0.58rem 1.15rem',
               borderRadius: '9999px',
-              fontSize: '0.85rem',
-              fontWeight: 700,
+              fontSize: '0.84rem',
+              fontWeight: 800,
               cursor: 'pointer',
-              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.7), 0 0 15px rgba(99, 102, 241, 0.25)',
+              boxShadow: '0 10px 26px -5px rgba(15, 23, 42, 0.35), 0 0 18px rgba(200, 162, 74, 0.32)',
               transition: 'all 0.2s ease',
               backdropFilter: 'blur(12px)',
               position: 'relative'
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.transform = 'translateY(-2px)';
-              e.currentTarget.style.borderColor = '#6366f1';
-              e.currentTarget.style.boxShadow = '0 15px 30px rgba(99, 102, 241, 0.35)';
+              e.currentTarget.style.borderColor = '#C8A24A';
+              e.currentTarget.style.boxShadow = '0 14px 30px rgba(200, 162, 74, 0.42)';
             }}
             onMouseLeave={(e) => {
               e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.borderColor = 'rgba(99, 102, 241, 0.4)';
-              e.currentTarget.style.boxShadow = '0 10px 25px -5px rgba(0, 0, 0, 0.7), 0 0 15px rgba(99, 102, 241, 0.25)';
+              e.currentTarget.style.borderColor = 'rgba(200, 162, 74, 0.72)';
+              e.currentTarget.style.boxShadow = '0 10px 26px -5px rgba(15, 23, 42, 0.35), 0 0 18px rgba(200, 162, 74, 0.32)';
             }}
-            title="Chat directly with Lead Architect Karthik C. in the website"
+            title="Chat with 24/7 AI Architect & Founder Karthik C."
           >
-            {/* Blinking green active dot */}
             <span style={{ position: 'relative', display: 'flex', height: '10px', width: '10px' }}>
               <span style={{
                 position: 'absolute',
@@ -336,7 +375,7 @@ export default function LiveChatWidget() {
                 height: '100%',
                 width: '100%',
                 borderRadius: '50%',
-                backgroundColor: '#10b981',
+                backgroundColor: '#C8A24A',
                 opacity: 0.75,
                 animation: 'ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite'
               }} />
@@ -350,9 +389,9 @@ export default function LiveChatWidget() {
               }} />
             </span>
 
-            <MessageCircle size={16} color="#818cf8" />
-            <span>Live Chat</span>
-            <span style={{ fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>• Online</span>
+            <Sparkles size={15} color="#96701B" />
+            <span>AI &amp; Live Chat</span>
+            <span style={{ fontSize: '0.72rem', color: '#96701B', fontWeight: 700 }}>• 24/7</span>
 
             {/* Unread badge */}
             {unreadCount > 0 && (
@@ -740,17 +779,47 @@ export default function LiveChatWidget() {
               );
             })}
 
-            {/* Quick Inquiry Suggestions */}
+            {/* Quick Inquiry Suggestions + AI Smart Actions */}
             <div style={{ marginTop: '0.5rem', marginBottom: '0.5rem' }}>
+              {aiThinking && (
+                <div style={{ fontSize: '0.75rem', color: '#EAD18A', fontWeight: 700, marginBottom: '0.45rem' }}>
+                  ✨ KARVAN AI Architect is preparing your tailored platform answer...
+                </div>
+              )}
+              {aiActions.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.55rem' }}>
+                  {aiActions.map((act, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        if (act.action === 'start_project') openStartProjectModal();
+                        else if (act.page) navigateTo(act.page);
+                      }}
+                      style={{
+                        fontSize: '0.72rem',
+                        padding: '0.28rem 0.65rem',
+                        background: 'linear-gradient(135deg, #F3DE9D 0%, #D4AF37 100%)',
+                        color: '#0F172A',
+                        fontWeight: 800,
+                        borderRadius: '9999px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {act.label} &rarr;
+                    </button>
+                  ))}
+                </div>
+              )}
               <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginBottom: '0.4rem', fontWeight: 600 }}>
-                💡 Quick Inquiries (Click to send instantly):
+                💡 Instant 24/7 AI Concierge Topics (Explains everything even when Founder is away):
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
                 {[
-                  "🤖 I want an AI Chatbot / Workspace",
-                  "🛍️ I need a Textile / Fashion Store",
-                  "💻 Custom SaaS Web Application",
-                  "⚡ How does the ₹1 project chat & milestone process work?"
+                  "Explain all KARVAN features, AI tools & facilities",
+                  "Show live website & app pricing + payment plans",
+                  "What apps & software platforms does KARVAN build?",
+                  "How does the Recruitment, Exam & Interview system work?"
                 ].map((item, idx) => (
                   <button
                     key={idx}

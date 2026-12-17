@@ -87,6 +87,7 @@ import FounderCommandOs from '../components/os/FounderCommandOs';
 import AdminOrgOpsOs from '../components/os/AdminOrgOpsOs';
 import CompanyGrowthDashboard from '../components/os/CompanyGrowthDashboard';
 import AdminRecruitmentCenter from '../components/recruitment/AdminRecruitmentCenter';
+import AdminAutomationHub from '../components/os/AdminAutomationHub';
 
 export default function AdminDashboard() {
   const { 
@@ -2586,6 +2587,7 @@ export default function AdminDashboard() {
               quickSummary={quickSummary}
             >
 
+        {adminSection === 'automation-hub' && <AdminAutomationHub />}
         {adminSection === 'founder-os' && <FounderCommandOs />}
         {adminSection === 'company-growth' && <CompanyGrowthDashboard onNavigateSection={setAdminSection} />}
         {adminSection === 'enterprise-os' && <AdminOrgOpsOs />}

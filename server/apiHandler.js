@@ -47,6 +47,8 @@ import { handlePlatformV2Request } from './platformV2Routes.js';
 import { handleEnterpriseRequest } from './enterpriseRoutes.js';
 import { handleEnterpriseOsRequest } from './enterpriseOsRoutes.js';
 import { handleRecruitmentRequest } from './recruitmentRoutes.js';
+import { handleAutomationRequest } from './automationRoutes.js';
+import { onNewEnquiryAutomation } from './automationEngine.js';
 import { maybeAutoConfirmPaymentContinuous } from './osCrmSuccessFinanceDb.js';
 import { getEmergencySecurityState } from './financeAndSecurityDb.js';
 import { checkRateLimit } from './rateLimiter.js';
@@ -198,6 +200,9 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
     !pathname.startsWith('/api/os') &&
     !pathname.startsWith('/api/admin/os') &&
     !pathname.startsWith('/api/public/os') &&
+    pathname !== '/api/public/ai-concierge' &&
+    !pathname.startsWith('/api/automation') &&
+    !pathname.startsWith('/api/admin/automation') &&
     !pathname.startsWith('/api/recruitment') &&
     !pathname.startsWith('/api/admin/recruitment')
   ) {
@@ -325,6 +330,18 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
       options
     });
     if (handledRec) return true;
+
+    // 24/7 Autonomous AI Concierge, ML Lead Scorer & Real-Time Automation Engine
+    const handledAuto = await handleAutomationRequest({
+      req,
+      res,
+      pathname,
+      method,
+      session: sessionForLifecycle,
+      env,
+      dbPath
+    });
+    if (handledAuto) return true;
 
     // Platform V2 Extensions (SSE Real-Time, ₹1/₹100 Consultancy, Milestones, GitHub/Vercel, Payout Requests, Support, Backups)
     const handledV2 = await handlePlatformV2Request({
@@ -588,7 +605,8 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
     if (pathname === '/api/enquiries' && method === 'POST') {
       const body = await readJsonBody(req);
       const enquiry = createEnquiryInDb(body, dbPath);
-      return sendJson(res, 201, { success: true, enquiry }), true;
+      const autoRes = await onNewEnquiryAutomation(enquiry, dbPath, env, options?.mailTransport || null).catch(() => null);
+      return sendJson(res, 201, { success: true, enquiry, mlAnalysis: autoRes?.ml || null }), true;
     }
 
     // 6. EXCLUSIVE ADMIN-ONLY ENDPOINTS (Strict Role + Server ADMIN_EMAIL Check)
