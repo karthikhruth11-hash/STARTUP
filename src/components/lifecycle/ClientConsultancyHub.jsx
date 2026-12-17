@@ -46,6 +46,14 @@ export default function ClientConsultancyHub({ currentUser, projects = [], onCre
     priority: 'Standard'
   });
   const [supFiles, setSupFiles] = useState([]);
+  const [supportAiInput, setSupportAiInput] = useState('');
+  const [supportAiLoading, setSupportAiLoading] = useState(false);
+  const [supportAiMessages, setSupportAiMessages] = useState([
+    {
+      role: 'assistant',
+      text: `Hi ${currentUser?.name || 'there'}! I am KARVAN's AI Customer Support Engineer assisting Sole Founder Karthik C. Tell me about any payment, project stage, staging link, or account question and I will help right away.`
+    }
+  ]);
 
   const loadAll = useCallback(async () => {
     setError('');
@@ -132,11 +140,51 @@ export default function ClientConsultancyHub({ currentUser, projects = [], onCre
     }
   };
 
+  const handleAskSupportAi = async (messageOverride = null) => {
+    const query = String(messageOverride ?? supportAiInput).trim();
+    if (!query || supportAiLoading) return;
+    if (!messageOverride) setSupportAiInput('');
+    setSupportAiMessages((prev) => [...prev, { role: 'user', text: query }]);
+    setSupportAiLoading(true);
+    try {
+      const history = supportAiMessages.slice(-6).map((m) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.text
+      }));
+      const res = await apiRequest('/api/public/ai-concierge', {
+        method: 'POST',
+        body: JSON.stringify({
+          message: query,
+          history,
+          channel: 'customer_support',
+          threadId: `support_${currentUser?.id || currentUser?.email || 'client'}`,
+          customerName: currentUser?.name || 'Client',
+          customerEmail: currentUser?.email || ''
+        })
+      });
+      if (res?.responded && res?.reply) {
+        setSupportAiMessages((prev) => [
+          ...prev,
+          { role: 'assistant', text: res.reply, steps: res.steps || [], engine: res.llmEngine?.provider || 'ai' }
+        ]);
+      }
+    } catch {
+      setSupportAiMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: 'Your request is noted — you can also submit a formal Support Ticket on the left or reach Sole Founder Karthik C. on WhatsApp +91 9177164536.' }
+      ]);
+    } finally {
+      setSupportAiLoading(false);
+    }
+  };
+
   const handleCreateSupportTicket = async (e) => {
     e.preventDefault();
     setError('');
     setNotice('');
     try {
+      const submittedSubject = supForm.subject;
+      const submittedDesc = supForm.description;
       const res = await apiRequest('/api/support/tickets', {
         method: 'POST',
         body: JSON.stringify({ ...supForm, attachments: supFiles })
@@ -146,6 +194,7 @@ export default function ClientConsultancyHub({ currentUser, projects = [], onCre
         setSupForm({ projectId: '', category: 'General Support', subject: '', description: '', priority: 'Standard' });
         setSupFiles([]);
         await loadAll();
+        handleAskSupportAi(`Support ticket ${res.ticket.id} opened (${submittedSubject}): ${submittedDesc}`);
       }
     } catch (err) {
       setError(err.message || 'Failed to create support ticket.');
@@ -311,7 +360,7 @@ export default function ClientConsultancyHub({ currentUser, projects = [], onCre
         </div>
       )}
 
-      {/* Module 2A.15: Client Support & Complaint Management */}
+      {/* Module 2A.15: Client Support & Complaint Management + Live Human AI Support */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1.25rem' }}>
         <form onSubmit={handleCreateSupportTicket} style={{ backgroundColor: '#0c111e', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.35rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
           <h4 style={{ color: '#fff', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -337,8 +386,54 @@ export default function ClientConsultancyHub({ currentUser, projects = [], onCre
           <button type="submit" className="btn btn-primary btn-sm">Open Support Ticket</button>
         </form>
 
-        <div style={{ backgroundColor: '#0c111e', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.35rem' }}>
-          <h4 style={{ color: '#fff', margin: '0 0 0.75rem' }}>My Support Tickets ({tickets.length})</h4>
+        <div style={{ backgroundColor: '#0c111e', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.35rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <div>
+            <h4 style={{ color: '#fff', margin: '0 0 0.55rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <Sparkles size={15} color="#EAD18A" /> Live AI Customer Support (Human Mode)
+            </h4>
+            <div style={{ maxHeight: '190px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.45rem', padding: '0.65rem', borderRadius: '10px', backgroundColor: '#070b14', border: '1px solid rgba(200,162,74,0.28)' }}>
+              {supportAiMessages.map((m, idx) => (
+                <div key={idx} style={{
+                  alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
+                  maxWidth: '90%',
+                  padding: '0.5rem 0.72rem',
+                  borderRadius: '10px',
+                  fontSize: '0.78rem',
+                  lineHeight: 1.45,
+                  backgroundColor: m.role === 'user' ? 'rgba(200,162,74,0.22)' : '#111827',
+                  color: '#f8fafc',
+                  border: m.role === 'user' ? '1px solid rgba(200,162,74,0.45)' : '1px solid rgba(255,255,255,0.08)'
+                }}>
+                  <div>{m.text}</div>
+                  {Array.isArray(m.steps) && m.steps.length > 0 && (
+                    <div style={{ marginTop: '0.4rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                      {m.steps.map((st, sIdx) => (
+                        <div key={sIdx} style={{ fontSize: '0.72rem', color: '#e2e8f0', borderLeft: '2px solid #D4AF37', paddingLeft: '0.45rem' }}>
+                          <strong>{st.step}: {st.title}</strong> — {st.summary}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {supportAiLoading && <div style={{ fontSize: '0.74rem', color: '#EAD18A' }}>Support engineer is typing...</div>}
+            </div>
+            <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.55rem' }}>
+              <input
+                className="form-control"
+                style={{ flex: 1, fontSize: '0.8rem' }}
+                placeholder="Ask AI Support anything (billing, staging link, changes)..."
+                value={supportAiInput}
+                onChange={(e) => setSupportAiInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAskSupportAi(); } }}
+              />
+              <button type="button" disabled={supportAiLoading} onClick={() => handleAskSupportAi()} className="btn btn-primary btn-sm">
+                <Send size={13} /> Ask
+              </button>
+            </div>
+          </div>
+
+          <h4 style={{ color: '#fff', margin: '0.25rem 0 0' }}>My Support Tickets ({tickets.length})</h4>
           {tickets.length === 0 ? (
             <div style={{ color: '#64748b', fontSize: '0.84rem' }}>No open support requests.</div>
           ) : (

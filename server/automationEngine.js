@@ -288,6 +288,8 @@ export async function handlePublicAiConcierge(payload = {}, dbPath = null, env =
       message: rawMsg,
       history: mergedHistory,
       customerName: payload.customerName,
+      channel: payload.channel || 'concierge',
+      language: payload.language || 'en',
       ml,
       packages,
       services,

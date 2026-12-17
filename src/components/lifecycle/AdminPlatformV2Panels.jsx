@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Shield,
   Sliders,
+  Sparkles,
   UploadCloud,
   Wallet
 } from 'lucide-react';
@@ -36,6 +37,7 @@ export default function AdminPlatformV2Panels({ currentUser }) {
   const [repoFeedback, setRepoFeedback] = useState({});
   const [txRefs, setTxRefs] = useState({});
   const [supportReplies, setSupportReplies] = useState({});
+  const [draftingTicketId, setDraftingTicketId] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -399,6 +401,34 @@ export default function AdminPlatformV2Panels({ currentUser }) {
                 <div style={{ color: '#94a3b8', marginBottom: '0.5rem' }}>{t.description}</div>
                 <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                   <input className="form-control" style={{ flex: 1 }} placeholder="Admin response..." value={supportReplies[t.id] ?? t.adminResponse ?? ''} onChange={(e) => setSupportReplies((p) => ({ ...p, [t.id]: e.target.value }))} />
+                  <button
+                    type="button"
+                    disabled={draftingTicketId === t.id}
+                    onClick={async () => {
+                      setDraftingTicketId(t.id);
+                      try {
+                        const ai = await apiRequest('/api/public/ai-concierge', {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            channel: 'customer_support',
+                            customerName: t.clientName,
+                            customerEmail: t.clientEmail,
+                            threadId: `admin_ticket_${t.id}`,
+                            message: `Customer ${t.clientName} opened support ticket ${t.id} (${t.priority} / ${t.category}): Subject "${t.subject}". Message: "${t.description}". Draft a warm, helpful human reply as KARVAN Sole Founder & Support.`
+                          })
+                        });
+                        if (ai?.reply) setSupportReplies((p) => ({ ...p, [t.id]: ai.reply }));
+                      } catch (err) {
+                        setError(err.message || 'Could not draft AI reply.');
+                      } finally {
+                        setDraftingTicketId('');
+                      }
+                    }}
+                    className="btn btn-outline btn-sm"
+                    style={{ gap: '0.25rem' }}
+                  >
+                    <Sparkles size={12} /> {draftingTicketId === t.id ? 'Drafting...' : 'AI Draft'}
+                  </button>
                   <button type="button" onClick={() => handleUpdateTicket(t.id, 'IN_PROGRESS')} className="btn btn-secondary btn-sm">In Progress</button>
                   <button type="button" onClick={() => handleUpdateTicket(t.id, 'RESOLVED')} className="btn btn-primary btn-sm">Resolve</button>
                 </div>

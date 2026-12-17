@@ -33,6 +33,7 @@ import {
   stopSpeaking 
 } from '../utils/aiVoiceAgentService';
 import { BUSINESS_CONFIG } from '../config/businessConfig';
+import { apiRequest } from '../utils/apiClient';
 
 /**
  * ============================================================================
@@ -290,8 +291,8 @@ export default function AiVoiceCallModal({
     }, 400);
   };
 
-  // Handle Customer Spoken or Typed Input
-  const handleCustomerSpokenInput = (userInput) => {
+  // Handle Customer Spoken or Typed Input (Live Human-Like Ollama Support + Local Fallbacks)
+  const handleCustomerSpokenInput = async (userInput) => {
     if (!userInput || !userInput.trim()) return;
     const cleanText = userInput.trim();
 
@@ -325,30 +326,62 @@ export default function AiVoiceCallModal({
       }
     ]);
 
-    // Process Q&A
-    const result = processCustomerVoiceQuery(cleanText, currentLang, customerName);
+    // Handle explicit telephony actions (opt-out / end-call) immediately
+    const localResult = processCustomerVoiceQuery(cleanText, currentLang, customerName);
 
-    if (result.action === 'opt_out') {
+    if (localResult.action === 'opt_out') {
       setOptedOut(true);
       callRecordRef.current.optedOut = true;
       callRecordRef.current.status = 'opted_out';
-      speakAgentText(result.response, currentLang, 'Opt-Out Acknowledged');
+      speakAgentText(localResult.response, currentLang, 'Opt-Out Acknowledged');
       setTimeout(() => {
         handleEndCall('opted_out');
       }, 5500);
       return;
     }
 
-    if (result.action === 'end_call') {
-      speakAgentText(result.response, currentLang, 'Closing Goodbye');
+    if (localResult.action === 'end_call') {
+      speakAgentText(localResult.response, currentLang, 'Closing Goodbye');
       setTimeout(() => {
         handleEndCall('completed');
       }, 4000);
       return;
     }
 
-    // Default conversational response
-    speakAgentText(result.response, currentLang, result.intent);
+    // Query live Ollama Human Customer Support AI with conversation history
+    try {
+      const history = transcripts
+        .slice(-6)
+        .filter((t) => t && typeof t.text === 'string' && t.text.trim())
+        .map((t) => ({
+          role: t.sender === 'customer' ? 'user' : 'assistant',
+          content: t.text
+        }));
+
+      const res = await apiRequest('/api/public/ai-concierge', {
+        method: 'POST',
+        body: JSON.stringify({
+          message: cleanText,
+          history,
+          channel: 'customer_support',
+          language: currentLang,
+          threadId: callRecordRef.current?.id || 'voice_support_call',
+          customerName
+        })
+      });
+
+      if (res?.responded && res?.reply) {
+        const intentLabel = res?.llmEngine?.provider === 'ollama'
+          ? `Ollama Human Support (${res.detectedIntent || 'Live'})`
+          : (res.detectedIntent || localResult.intent);
+        speakAgentText(res.reply, currentLang, intentLabel);
+        return;
+      }
+    } catch {
+      // Fall back to deterministic multilingual voice response if backend unavailable
+    }
+
+    speakAgentText(localResult.response, currentLang, localResult.intent);
   };
 
   // Submit manual typed input
