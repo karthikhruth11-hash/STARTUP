@@ -136,8 +136,10 @@ export default function LiveChatWidget() {
         sendChatMessage({
           threadId,
           sender: 'admin',
-          senderName: 'KARVAN AI Architect (24/7 Auto-Concierge)',
+          senderName: 'KARVAN AI Architect (24/7 Concierge)',
           text: res.reply,
+          steps: res.steps || null,
+          actions: res.quickActions || null,
           type: 'text'
         });
         if (Array.isArray(res.quickActions)) setAiActions(res.quickActions);
@@ -459,89 +461,94 @@ export default function LiveChatWidget() {
       {isOpen && (
         <div style={{
           position: 'fixed',
-          bottom: '24px',
-          right: '24px',
-          width: 'min(410px, calc(100vw - 32px))',
-          height: 'min(620px, calc(100vh - 48px))',
-          backgroundColor: '#0c111e',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          borderRadius: '20px',
-          boxShadow: '0 25px 60px -10px rgba(0, 0, 0, 0.85), 0 0 30px rgba(99, 102, 241, 0.2)',
+          bottom: '20px',
+          right: '20px',
+          width: 'min(430px, calc(100vw - 28px))',
+          height: 'min(650px, calc(100vh - 40px))',
+          backgroundColor: '#FDFBF7',
+          border: '1px solid rgba(200, 162, 74, 0.5)',
+          borderRadius: '22px',
+          boxShadow: '0 26px 65px -12px rgba(15, 23, 42, 0.35), 0 0 28px rgba(200, 162, 74, 0.22)',
           zIndex: 9999,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          backdropFilter: 'blur(20px)',
           animation: 'chatSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
         }}>
-          {/* WINDOW HEADER */}
+          {/* EXECUTIVE CHARCOAL & CHAMPAGNE GOLD HEADER */}
           <div style={{
-            backgroundColor: '#0f172a',
-            padding: '1rem 1.15rem',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+            background: 'linear-gradient(135deg, #0F172A 0%, #161F30 100%)',
+            padding: '0.95rem 1.15rem',
+            borderBottom: '1px solid rgba(200, 162, 74, 0.38)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between'
+            justifyContent: 'space-between',
+            flexShrink: 0
           }}>
-            {/* Karthik C. Profile */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <div style={{ position: 'relative' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+              <div style={{ position: 'relative', width: '40px', height: '40px', flexShrink: 0 }}>
                 <img
-                  src={BUSINESS_CONFIG.founderImage}
+                  src={BUSINESS_CONFIG.founderPhoto || '/karthik_founder.jpg'}
                   alt={BUSINESS_CONFIG.founderName}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = '/kavron_logo.png';
+                  }}
                   style={{
-                    width: '42px',
-                    height: '42px',
+                    width: '40px',
+                    height: '40px',
                     borderRadius: '50%',
                     objectFit: 'cover',
-                    border: '2px solid #6366f1'
+                    display: 'block',
+                    border: '2px solid #D4AF37',
+                    backgroundColor: '#1E293B'
                   }}
                 />
                 <span style={{
                   position: 'absolute',
-                  bottom: '1px',
-                  right: '1px',
-                  width: '11px',
-                  height: '11px',
+                  bottom: '0px',
+                  right: '0px',
+                  width: '10px',
+                  height: '10px',
                   borderRadius: '50%',
                   backgroundColor: '#10b981',
-                  border: '2px solid #0f172a'
+                  border: '2px solid #0F172A'
                 }} />
               </div>
 
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                  <span style={{ fontSize: '0.92rem', fontWeight: 800, color: '#fff' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.92rem', fontWeight: 800, color: '#FFFFFF' }}>
                     {BUSINESS_CONFIG.founderName}
                   </span>
                   <span style={{
-                    backgroundColor: 'rgba(99, 102, 241, 0.2)',
-                    color: '#818cf8',
-                    fontSize: '0.65rem',
-                    fontWeight: 700,
-                    padding: '0.1rem 0.4rem',
-                    borderRadius: '4px',
-                    border: '1px solid rgba(99, 102, 241, 0.3)'
+                    backgroundColor: 'rgba(200, 162, 74, 0.18)',
+                    color: '#EAD18A',
+                    fontSize: '0.64rem',
+                    fontWeight: 800,
+                    padding: '0.12rem 0.48rem',
+                    borderRadius: '9999px',
+                    border: '1px solid rgba(200, 162, 74, 0.42)',
+                    letterSpacing: '0.02em'
                   }}>
-                    Lead Architect
+                    24/7 AI Concierge
                   </span>
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#10b981', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                <div style={{ fontSize: '0.72rem', color: '#34D399', display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.1rem' }}>
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10b981' }} />
-                  Direct In-Website Line • Online
+                  Direct Architect Line • Step-by-Step Guide
                 </div>
               </div>
             </div>
 
-            {/* Header Action Buttons */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
               <button
                 type="button"
                 onClick={() => setSoundEnabled(!soundEnabled)}
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: soundEnabled ? '#94a3b8' : '#64748b',
+                  color: soundEnabled ? '#EAD18A' : '#64748b',
                   cursor: 'pointer',
                   padding: '0.35rem',
                   display: 'flex',
@@ -556,80 +563,80 @@ export default function LiveChatWidget() {
                 type="button"
                 onClick={() => setIsOpen(false)}
                 style={{
-                  background: 'rgba(255, 255, 255, 0.06)',
-                  border: 'none',
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  border: '1px solid rgba(200, 162, 74, 0.3)',
                   borderRadius: '50%',
                   width: '28px',
                   height: '28px',
-                  color: '#94a3b8',
+                  color: '#FFFFFF',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  transition: 'background 0.15s'
+                  justifyContent: 'center'
                 }}
                 title="Minimize chat"
               >
-                <Minimize2 size={15} />
+                <Minimize2 size={14} />
               </button>
             </div>
           </div>
 
-          {/* DUAL CHANNEL SWITCHER BANNER */}
+          {/* CHAMPAGNE GOLD CHANNEL SWITCHER */}
           <div style={{
-            backgroundColor: 'rgba(34, 197, 94, 0.08)',
-            borderBottom: '1px solid rgba(34, 197, 94, 0.15)',
-            padding: '0.45rem 1rem',
+            backgroundColor: '#F8F2E4',
+            borderBottom: '1px solid rgba(200, 162, 74, 0.28)',
+            padding: '0.45rem 1.05rem',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            fontSize: '0.74rem',
-            color: '#cbd5e1'
+            fontSize: '0.73rem',
+            fontWeight: 600,
+            color: '#334155',
+            flexShrink: 0
           }}>
-            <span>No WhatsApp needed — chat right here!</span>
+            <span>Instant AI &amp; Direct Architect Support</span>
             <a
               href={`${BUSINESS_CONFIG.whatsappUrl}?text=${encodeURIComponent("Hi Karthik! I was chatting on your website and would like to switch to WhatsApp.")}`}
               target="_blank"
               rel="noopener noreferrer"
               style={{
-                color: '#22c55e',
-                fontWeight: 700,
+                color: '#96701B',
+                fontWeight: 800,
                 textDecoration: 'none',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '0.2rem'
               }}
             >
-              Or WhatsApp <ExternalLink size={11} />
+              WhatsApp <ExternalLink size={11} />
             </a>
           </div>
 
-          {/* CHAT MESSAGES BODY */}
+          {/* IVORY PEARL CHAT BODY */}
           <div style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '1rem',
+            padding: '1rem 1.05rem',
             display: 'flex',
             flexDirection: 'column',
-            gap: '0.85rem'
+            gap: '0.9rem',
+            backgroundColor: '#FDFBF7'
           }}>
-            {/* Trust badge stamp */}
-            <div style={{
-              textAlign: 'center',
-              margin: '0.25rem 0 0.5rem 0'
-            }}>
+            <div style={{ textAlign: 'center', margin: '0.1rem 0 0.25rem 0' }}>
               <span style={{
                 fontSize: '0.68rem',
-                color: 'var(--text-dim)',
-                backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
-                padding: '0.2rem 0.65rem',
+                color: '#96701B',
+                fontWeight: 700,
+                backgroundColor: '#FFFFFF',
+                border: '1px solid rgba(200, 162, 74, 0.35)',
+                padding: '0.24rem 0.72rem',
                 borderRadius: '9999px',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.3rem'
+                gap: '0.3rem',
+                boxShadow: '0 2px 6px rgba(200, 162, 74, 0.1)'
               }}>
-                <ShieldCheck size={11} color="#10b981" /> Direct 1-on-1 with Karthik C. • ₹1 Entry Chat
+                <ShieldCheck size={11} color="#96701B" /> Secured Line with Karthik C.
               </span>
             </div>
 
@@ -653,22 +660,22 @@ export default function LiveChatWidget() {
                   {/* Sender label */}
                   <span style={{
                     fontSize: '0.68rem',
-                    color: isAdmin ? '#818cf8' : (isWorker ? '#38bdf8' : 'var(--text-dim)'),
-                    marginBottom: '0.2rem',
-                    fontWeight: 600,
-                    paddingLeft: isSupport ? '0.3rem' : '0',
-                    paddingRight: isSupport ? '0' : '0.3rem',
+                    color: isAdmin ? '#96701B' : (isWorker ? '#0369A1' : '#64748B'),
+                    marginBottom: '0.25rem',
+                    fontWeight: 700,
+                    paddingLeft: isSupport ? '0.25rem' : '0',
+                    paddingRight: isSupport ? '0' : '0.25rem',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '0.3rem'
                   }}>
                     {isAdmin ? (
-                      `${BUSINESS_CONFIG.founderName} (Lead Architect)`
+                      msg.senderName || `${BUSINESS_CONFIG.founderName} (Lead Architect)`
                     ) : isWorker ? (
                       <>
                         <span style={{
-                          backgroundColor: 'rgba(56, 189, 248, 0.2)',
-                          color: '#38bdf8',
+                          backgroundColor: '#E0F2FE',
+                          color: '#0369A1',
                           padding: '0.05rem 0.35rem',
                           borderRadius: '4px',
                           fontSize: '0.62rem'
@@ -682,24 +689,25 @@ export default function LiveChatWidget() {
                     )}
                   </span>
 
-                  {/* Message Bubble */}
+                  {/* Message Bubble (Pearl White & Champagne Gold) */}
                   <div style={{
-                    backgroundColor: isAdmin 
-                      ? 'rgba(30, 41, 59, 0.95)' 
-                      : isWorker 
-                        ? 'rgba(12, 74, 110, 0.95)' 
-                        : 'var(--primary)',
-                    border: isAdmin 
-                      ? '1px solid rgba(255, 255, 255, 0.1)' 
-                      : isWorker 
-                        ? '1px solid rgba(56, 189, 248, 0.35)' 
-                        : '1px solid rgba(99, 102, 241, 0.4)',
-                    color: '#ffffff',
-                    padding: '0.7rem 0.95rem',
-                    borderRadius: isSupport ? '4px 16px 16px 16px' : '16px 4px 16px 16px',
-                    fontSize: '0.86rem',
-                    lineHeight: 1.5,
-                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)'
+                    background: isAdmin
+                      ? '#FFFFFF'
+                      : isWorker
+                        ? '#F0F9FF'
+                        : 'linear-gradient(135deg, #F3DE9D 0%, #E2C066 100%)',
+                    border: isAdmin
+                      ? '1px solid rgba(200, 162, 74, 0.38)'
+                      : isWorker
+                        ? '1px solid #BAE6FD'
+                        : '1px solid rgba(150, 112, 27, 0.45)',
+                    color: '#0F172A',
+                    padding: '0.78rem 0.95rem',
+                    borderRadius: isSupport ? '6px 16px 16px 16px' : '16px 6px 16px 16px',
+                    fontSize: '0.83rem',
+                    lineHeight: 1.55,
+                    boxShadow: isSupport ? '0 6px 18px rgba(15, 23, 42, 0.06)' : '0 4px 12px rgba(200, 162, 74, 0.2)',
+                    width: isSupport && msg.steps ? '100%' : 'auto'
                   }}>
                     {/* Voice Note Player */}
                     {msg.type === 'voice' && (
@@ -753,10 +761,79 @@ export default function LiveChatWidget() {
                       </div>
                     )}
 
-                    {/* Text content */}
+                    {/* Text content (clean line-breaks, no raw ** markers) */}
                     {msg.text && (
-                      <div style={{ wordBreak: 'break-word' }}>
-                        {msg.text}
+                      <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-line', fontWeight: 500 }}>
+                        {String(msg.text).replace(/\*\*/g, '')}
+                      </div>
+                    )}
+
+                    {/* Structured Step-by-Step Guide Cards */}
+                    {Array.isArray(msg.steps) && msg.steps.length > 0 && (
+                      <div style={{ marginTop: '0.7rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        {msg.steps.map((st, sIdx) => (
+                          <div
+                            key={sIdx}
+                            style={{
+                              padding: '0.62rem 0.78rem',
+                              borderRadius: '11px',
+                              backgroundColor: '#FDFBF7',
+                              border: '1px solid rgba(200, 162, 74, 0.34)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '0.2rem'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.42rem' }}>
+                              <span style={{
+                                padding: '0.1rem 0.45rem',
+                                borderRadius: '9999px',
+                                background: 'linear-gradient(135deg, #F3DE9D 0%, #D4AF37 100%)',
+                                color: '#0F172A',
+                                fontSize: '0.64rem',
+                                fontWeight: 800,
+                                letterSpacing: '0.03em',
+                                flexShrink: 0
+                              }}>
+                                {st.step}
+                              </span>
+                              <span style={{ fontSize: '0.79rem', fontWeight: 800, color: '#0F172A' }}>
+                                {st.title}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: '#475569', lineHeight: 1.48 }}>
+                              {st.summary}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Inline Navigation Shortcuts inside Message */}
+                    {Array.isArray(msg.actions) && msg.actions.length > 0 && (
+                      <div style={{ marginTop: '0.65rem', display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                        {msg.actions.map((act, aIdx) => (
+                          <button
+                            key={aIdx}
+                            type="button"
+                            onClick={() => {
+                              if (act.action === 'start_project') openStartProjectModal();
+                              else if (act.page) navigateTo(act.page);
+                            }}
+                            style={{
+                              fontSize: '0.71rem',
+                              fontWeight: 800,
+                              padding: '0.28rem 0.65rem',
+                              borderRadius: '9999px',
+                              backgroundColor: '#0F172A',
+                              color: '#EAD18A',
+                              border: '1px solid rgba(200, 162, 74, 0.5)',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {act.label} &rarr;
+                          </button>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -811,10 +888,10 @@ export default function LiveChatWidget() {
                   ))}
                 </div>
               )}
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginBottom: '0.4rem', fontWeight: 600 }}>
-                💡 Instant 24/7 AI Concierge Topics (Explains everything even when Founder is away):
+              <div style={{ fontSize: '0.72rem', color: '#64748B', marginBottom: '0.45rem', fontWeight: 700 }}>
+                💡 Instant Step-by-Step AI Concierge Topics:
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.38rem' }}>
                 {[
                   "Explain all KARVAN features, AI tools & facilities",
                   "Show live website & app pricing + payment plans",
@@ -826,24 +903,24 @@ export default function LiveChatWidget() {
                     type="button"
                     onClick={() => handleQuickInquiry(item)}
                     style={{
-                      fontSize: '0.74rem',
-                      padding: '0.3rem 0.65rem',
-                      backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
+                      fontSize: '0.73rem',
+                      fontWeight: 600,
+                      padding: '0.35rem 0.72rem',
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid rgba(200, 162, 74, 0.42)',
                       borderRadius: '9999px',
-                      color: 'var(--text-muted)',
+                      color: '#0F172A',
                       cursor: 'pointer',
+                      textAlign: 'left',
                       transition: 'all 0.15s ease'
                     }}
                     onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = 'rgba(99, 102, 241, 0.15)';
-                      e.currentTarget.style.borderColor = '#6366f1';
-                      e.currentTarget.style.color = '#fff';
+                      e.currentTarget.style.backgroundColor = '#F8F2E4';
+                      e.currentTarget.style.borderColor = '#C8A24A';
                     }}
                     onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.04)';
-                      e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.1)';
-                      e.currentTarget.style.color = 'var(--text-muted)';
+                      e.currentTarget.style.backgroundColor = '#FFFFFF';
+                      e.currentTarget.style.borderColor = 'rgba(200, 162, 74, 0.42)';
                     }}
                   >
                     {item}
@@ -899,20 +976,20 @@ export default function LiveChatWidget() {
             </div>
           )}
 
-          {/* INPUT FORM FOOTER */}
+          {/* WHITE PEARL & GOLD INPUT FORM FOOTER */}
           {!isRecording && (
             <form
               onSubmit={handleSendMessage}
               style={{
-                backgroundColor: '#0f172a',
-                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                backgroundColor: '#FFFFFF',
+                borderTop: '1px solid rgba(200, 162, 74, 0.32)',
                 padding: '0.75rem 1rem',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.5rem'
+                gap: '0.5rem',
+                flexShrink: 0
               }}
             >
-              {/* Voice Record Button */}
               <button
                 type="button"
                 onClick={startVoiceRecording}
@@ -920,40 +997,37 @@ export default function LiveChatWidget() {
                   width: '36px',
                   height: '36px',
                   borderRadius: '50%',
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  color: '#38bdf8',
+                  backgroundColor: '#FDFBF7',
+                  border: '1px solid rgba(200, 162, 74, 0.42)',
+                  color: '#96701B',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
-                  flexShrink: 0,
-                  transition: 'background 0.15s'
+                  flexShrink: 0
                 }}
-                title="Send a voice message to Karthik"
+                title="Send a voice message"
               >
-                <Mic size={18} />
+                <Mic size={17} />
               </button>
 
-              {/* Message text input */}
               <input
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Ask Karthik anything about your project..."
+                placeholder="Ask AI Concierge or Karthik anything..."
                 style={{
                   flex: 1,
-                  backgroundColor: 'rgba(0, 0, 0, 0.4)',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  backgroundColor: '#FDFBF7',
+                  border: '1px solid rgba(200, 162, 74, 0.42)',
                   borderRadius: '9999px',
-                  padding: '0.6rem 1rem',
-                  fontSize: '0.85rem',
-                  color: '#fff',
+                  padding: '0.58rem 1rem',
+                  fontSize: '0.84rem',
+                  color: '#0F172A',
                   outline: 'none'
                 }}
               />
 
-              {/* Send Button */}
               <button
                 type="submit"
                 disabled={!inputText.trim()}
@@ -961,15 +1035,16 @@ export default function LiveChatWidget() {
                   width: '36px',
                   height: '36px',
                   borderRadius: '50%',
-                  backgroundColor: inputText.trim() ? '#6366f1' : 'rgba(255, 255, 255, 0.08)',
-                  border: 'none',
-                  color: '#ffffff',
+                  background: inputText.trim()
+                    ? 'linear-gradient(135deg, #F3DE9D 0%, #D4AF37 100%)'
+                    : '#F1F5F9',
+                  border: inputText.trim() ? '1px solid rgba(150, 112, 27, 0.45)' : '1px solid #E2E8F0',
+                  color: inputText.trim() ? '#0F172A' : '#94A3B8',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: inputText.trim() ? 'pointer' : 'default',
-                  flexShrink: 0,
-                  transition: 'background 0.15s'
+                  flexShrink: 0
                 }}
                 title="Send message"
               >

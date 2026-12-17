@@ -222,11 +222,16 @@ export function handlePublicAiConcierge(payload = {}, dbPath = null) {
     projectType: payload.projectInterest
   });
 
-  const pkgSummary = packages.slice(0, 4).map((p) => `• **${p.name}**: ₹${Number(p.price_inr).toLocaleString('en-IN')} ($${p.price_usd}) — ${p.timeline}`).join('\n');
+  const pkgSteps = packages.slice(0, 4).map((p, idx) => ({
+    step: `Plan ${idx + 1}`,
+    title: `${p.name} — ₹${Number(p.price_inr).toLocaleString('en-IN')} ($${p.price_usd})`,
+    summary: `${p.timeline} delivery • ${p.tagline || '100% source code ownership included'}`
+  }));
   const svcSummary = services.slice(0, 6).map((s) => s.title).join(', ');
 
   let detectedIntent = 'PLATFORM_CONCEPT_OVERVIEW';
   let replyText = '';
+  let steps = [];
   let quickActions = [
     { label: 'Explore Services', page: 'services' },
     { label: 'View Pricing', page: 'pricing' },
@@ -235,13 +240,13 @@ export function handlePublicAiConcierge(payload = {}, dbPath = null) {
 
   if (/\b(job|career|hire|hiring|apply|intern|interview|exam|recruit|join team|work with)\b/.test(lower)) {
     detectedIntent = 'CAREERS_AND_RECRUITMENT';
-    replyText = [
-      `KARVAN runs an end-to-end **Employee Recruitment, Examination & Live WebRTC Video Interview Platform** (${openRoles} open roles live right now):`,
-      `1. **Register Profile**: Submit verified details, photo, resume PDF, GitHub & portfolio on the Employee Registration Portal.`,
-      `2. **Admin Review & Mock Exam**: Approved applicants unlock server-timed online screening exams inside the Candidate Portal.`,
-      `3. **Founder Briefing & Live WebRTC Video Call**: Watch the Founder Self-Introduction video and attend a live peer-to-peer interview.`,
-      `4. **Official Onboarding**: Selected candidates receive an official EMP ID and interactive onboarding dashboard.`
-    ].join('\n');
+    replyText = `KARVAN operates an automated 4-step Hiring, Examination & Live WebRTC Interview system (${openRoles} open role${openRoles === 1 ? '' : 's'} right now). Here is how it works step by step:`;
+    steps = [
+      { step: 'Step 1', title: 'Complete Employee Registration', summary: 'Verify email via OTP and upload your profile photo, PDF resume, GitHub & portfolio links.' },
+      { step: 'Step 2', title: 'Admin Application Review', summary: 'HR & Lead Architect review your credentials against active engineering requirements.' },
+      { step: 'Step 3', title: 'Online Timed Mock Examination', summary: 'Shortlisted applicants unlock randomized MCQ, aptitude & programming screening exams.' },
+      { step: 'Step 4', title: 'Founder Briefing & Live WebRTC Interview', summary: 'Watch the Founder introduction video, join the live peer-to-peer video interview, and receive your official EMP ID upon selection.' }
+    ];
     quickActions = [
       { label: 'Apply for Careers', page: 'employee-apply' },
       { label: 'Candidate Portal', page: 'recruitment-portal' },
@@ -249,11 +254,11 @@ export function handlePublicAiConcierge(payload = {}, dbPath = null) {
     ];
   } else if (/\b(price|cost|budget|inr|usd|plan|package|pay|upi|milestone|advance|how much)\b/.test(lower)) {
     detectedIntent = 'PRICING_AND_PAYMENT';
-    replyText = [
-      `Here are KARVAN's live verified database plans (**100% Source Code Ownership — Zero Monthly Lock-In**):`,
-      pkgSummary || '• Custom milestone quotes available for websites, full-stack SaaS & AI apps.',
-      `\n**How Payment Works:** Safe milestone model (start with ₹1 Entry Chat or ₹100 Architectural Consultancy, or 10%–30% verified advance via UPI QR / Gateway). Every payment is ledger-verified and tracked in your Client Dashboard.`
-    ].join('\n');
+    replyText = `Every KARVAN package includes 100% source code ownership with zero monthly platform lock-in. Follow these transparent pricing & payment steps:`;
+    steps = [
+      ...(pkgSteps.length ? pkgSteps : [{ step: 'Custom Quote', title: 'Tailored Milestone Architecture', summary: 'Sized to your exact pages, backend APIs, and AI modules.' }]),
+      { step: 'Payment Flow', title: 'Verified Safe Milestone Model', summary: 'Begin with a ₹1 Entry Project Chat or ₹100 Architectural Consultancy, then pay agreed build milestones via UPI QR or gateway with full invoice receipts.' }
+    ];
     quickActions = [
       { label: 'Compare All Pricing', page: 'pricing' },
       { label: 'Customize Build', action: 'start_project' },
@@ -261,23 +266,25 @@ export function handlePublicAiConcierge(payload = {}, dbPath = null) {
     ];
   } else if (/\b(ai|ml|machine learning|automation|automate|chatbot|voice|agent|studio|built|build|apps|feature|concept|facility|facilities|about|what do you)\b/.test(lower)) {
     detectedIntent = 'FULL_PLATFORM_AND_AI_FACILITIES';
-    replyText = [
-      `Welcome to **KARVAN (Beyond Limits)** — led by **Lead Architect Karthik C.** While Karthik is assisting another client or offline (${settings?.founder_availability || '24/7 AI Mode'}), I can walk you through our entire ecosystem:`,
-      `\n**1. What We Build:** ${svcSummary}. Every build includes full Git source code ownership and 3–14 day delivery.`,
-      `**2. AI & Machine Learning Suite:** Custom Multi-LLM workspaces, Autonomous Customer Concierges, Voice Calling Agents (Retell/Telephony), Automated Lead Scoring, Code Review & AI Business Analytics.`,
-      `**3. Client Facilities Built-In:** Private Client Portal with 16-stage real-time progress tracking, Staging Previews with passcode, PDF Invoices, Digital Agreements, UPI Forensic Verification & 24/7 Support.`
-    ].join('\n');
+    replyText = `Welcome to KARVAN Technologies, founded by Lead Architect Karthik C. While Karthik is assisting clients, here is a clear step-by-step walkthrough of what we build and the facilities you receive:`;
+    steps = [
+      { step: 'Step 1', title: 'Custom Websites & Software Platforms', summary: `We architect ${svcSummary} with 3–14 day delivery and 100% Git repository ownership.` },
+      { step: 'Step 2', title: 'Autonomous AI & Machine Learning Systems', summary: 'Custom Multi-LLM chat workspaces, 24/7 AI Concierges, Voice Calling Agents, automated ML lead scoring, and business analytics.' },
+      { step: 'Step 3', title: 'Client Portal & Live Project Facilities', summary: 'Private dashboard with 16-stage real-time tracking, passcode-protected staging previews, digital agreements, PDF invoices & UPI forensic verification.' },
+      { step: 'Step 4', title: 'Launch, Maintenance & Scale', summary: 'Zero vendor lock-in, sub-second global CDN/cloud hosting on Vercel & GitHub, and optional post-launch SLA care.' }
+    ];
     quickActions = [
       { label: 'Open AI Studio', page: 'ai-studio' },
       { label: 'Explore Portfolio', page: 'explore' },
       { label: 'Start Your Build', action: 'start_project' }
     ];
   } else {
-    replyText = [
-      `Hello${payload.customerName ? ` ${payload.customerName}` : ''}! I'm **KARVAN AI Architect**, responding automatically so you never have to wait when Founder Karthik C. is away.`,
-      `\nAt **KARVAN Technologies**, we engineer bespoke **Websites, Full-Stack Web/Mobile Apps, E-Commerce Stores, and Custom AI & Automation Systems** with 100% source code ownership and no subscription lock-in.`,
-      `\n**Based on your query** (*${ml.predictedDomain}*), I recommend exploring **${ml.recommendedPackage}** — typical launch timeline is 3–14 days with milestone verification.`
-    ].join('\n');
+    replyText = `Hello${payload.customerName ? ` ${payload.customerName}` : ''}! I am KARVAN AI Architect, assisting you immediately while Lead Architect Karthik C. reviews active engineering builds.`;
+    steps = [
+      { step: 'Step 1', title: `Recommended Focus: ${ml.predictedDomain}`, summary: `Based on your message, our AI recommends starting with "${ml.recommendedPackage}".` },
+      { step: 'Step 2', title: 'Full Code Ownership & Speed', summary: 'We ship bespoke Websites, Mobile/Web Apps, E-Commerce & AI platforms in 3–14 days with zero recurring platform fees.' },
+      { step: 'Step 3', title: 'Choose Your Next Action', summary: 'Explore live services, start a ₹1 project consultation chat, or launch your tailored project configurator below.' }
+    ];
   }
 
   const convId = uid('AIC');
@@ -334,10 +341,10 @@ export function handlePublicAiConcierge(payload = {}, dbPath = null) {
     responded: true,
     conversationId: convId,
     reply: replyText,
+    steps,
     detectedIntent,
     mlAnalysis: ml,
-    quickActions,
-    founderAvailability: settings?.founder_availability || 'AUTO_WHEN_OFFLINE'
+    quickActions
   };
 }
 

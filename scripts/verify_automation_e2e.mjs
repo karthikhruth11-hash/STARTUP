@@ -87,6 +87,9 @@ async function run() {
     assert.equal(c1.status, 200);
     assert.equal(c1.data.responded, true);
     assert.ok(c1.data.reply.includes('KARVAN'));
+    assert.ok(!c1.data.reply.includes('**'), 'AI Concierge reply must not leak raw markdown asterisks');
+    assert.ok(!c1.data.reply.includes('AUTO_WHEN_OFFLINE'), 'AI Concierge reply must not leak internal mode strings');
+    assert.ok(Array.isArray(c1.data.steps) && c1.data.steps.length >= 3, 'AI Concierge must return structured step-by-step explanations');
     assert.ok(c1.data.mlAnalysis.mlScore >= 40);
 
     const c2 = await reqJson(baseUrl, '/api/public/ai-concierge', {

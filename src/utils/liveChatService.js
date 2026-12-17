@@ -121,7 +121,24 @@ function createInitialThread(threadId, customerName = 'Website Visitor', custome
         sender: 'admin',
         senderName: `${BUSINESS_CONFIG.founderName} (Founder & Lead Architect)`,
         type: 'text',
-        text: `Hello! I'm ${BUSINESS_CONFIG.founderName}, Founder & Lead Architect at ${BUSINESS_CONFIG.brandName}. Welcome to our platform! How can I help engineer your website, AI chatbot, or web application today? You can send me a message or a voice note right here, and I'll reply directly in real-time.`,
+        text: `Welcome to ${BUSINESS_CONFIG.brandName}. I am ${BUSINESS_CONFIG.founderName}, Founder & Lead Architect. Here is how we engineer and deliver your platform:`,
+        steps: [
+          {
+            step: 1,
+            title: 'Websites, Apps & Full Source Code',
+            summary: 'Corporate websites, SaaS web apps, mobile apps, and AI platforms built with 100% client code ownership.'
+          },
+          {
+            step: 2,
+            title: '24/7 AI Concierge & Automation',
+            summary: 'Autonomous ML lead scoring, instant customer explanations, voice notes, and automated workflow triggers.'
+          },
+          {
+            step: 3,
+            title: 'Live Tracking & Instant Quotes',
+            summary: 'Tap any quick topic below or describe your requirements for a tailored architecture plan and timeline.'
+          }
+        ],
         timestamp: now,
         status: 'delivered'
       }
@@ -156,6 +173,8 @@ export function sendChatMessage({
   type = 'text', // 'text' | 'voice' | 'quick-reply'
   audioUrl = null,
   audioDuration = 0,
+  steps = null,
+  actions = null,
   customerInfo = null
 }) {
   if (!threadId) return null;
@@ -187,6 +206,8 @@ export function sendChatMessage({
     text: text.trim(),
     audioUrl,
     audioDuration,
+    steps: Array.isArray(steps) && steps.length > 0 ? steps : null,
+    actions: Array.isArray(actions) && actions.length > 0 ? actions : null,
     timestamp: now,
     status: 'delivered'
   };
