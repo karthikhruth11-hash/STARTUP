@@ -1,0 +1,31 @@
+import { handleApiRequest } from '../server/apiHandler.js';
+
+const ALLOWED_ORIGINS = [
+  /^https:\/\/karthikhruth11-hash\.github\.io$/,
+  /^https:\/\/[a-z0-9-]+\.vercel\.app$/,
+  /^http:\/\/localhost:\d+$/
+];
+
+export default async function handler(req, res) {
+  const origin = String(req.headers?.origin || '');
+  if (origin && ALLOWED_ORIGINS.some((rx) => rx.test(origin))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  }
+
+  if ((req.method || '').toUpperCase() === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
+  const dbPath = process.env.KAVRON_DB_PATH || (process.env.VERCEL ? '/tmp/kavron.db' : null);
+  const handled = await handleApiRequest(req, res, process.env, dbPath);
+  if (!handled) {
+    res.statusCode = 404;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ ok: false, error: 'API route not found' }));
+  }
+}

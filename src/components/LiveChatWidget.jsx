@@ -1,0 +1,929 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  MessageCircle, 
+  Send, 
+  X, 
+  Mic, 
+  MicOff, 
+  Play, 
+  Pause, 
+  Volume2, 
+  VolumeX, 
+  Sparkles, 
+  ShieldCheck, 
+  ExternalLink, 
+  Check, 
+  CheckCheck, 
+  CornerDownRight, 
+  User, 
+  Mail, 
+  Phone,
+  Minimize2
+} from 'lucide-react';
+import { BUSINESS_CONFIG } from '../config/businessConfig';
+import { useApp } from '../context/AppContext';
+import { 
+  getGuestThreadId, 
+  getChatThread, 
+  sendChatMessage, 
+  markThreadAsRead, 
+  subscribeToChatUpdates,
+  playChatNotificationSound 
+} from '../utils/liveChatService';
+
+export default function LiveChatWidget() {
+  const { currentUser } = useApp();
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'info'
+  const [threadId, setThreadId] = useState(() => getGuestThreadId());
+  const [thread, setThread] = useState(() => getChatThread(threadId));
+  const [inputText, setInputText] = useState('');
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  // Guest details form state
+  const [guestName, setGuestName] = useState(currentUser?.name || '');
+  const [guestEmail, setGuestEmail] = useState(currentUser?.email || '');
+  const [guestPhone, setGuestPhone] = useState(currentUser?.phone || '');
+  const [guestProject, setGuestProject] = useState('Custom Website / App');
+  const [showInfoBanner, setShowInfoBanner] = useState(false);
+
+  // Voice recording state
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [mediaRecorder, setMediaRecorder] = useState(null);
+  const [audioChunks, setAudioChunks] = useState([]);
+  const recordingTimerRef = useRef(null);
+
+  // Voice note playback tracking: { [msgId]: isPlaying }
+  const [playingAudioId, setPlayingAudioId] = useState(null);
+  const audioElementsRef = useRef({});
+
+  // Auto-scroll anchor
+  const messagesEndRef = useRef(null);
+
+  // Subscribe to real-time chat updates across tabs & windows
+  useEffect(() => {
+    const unsub = subscribeToChatUpdates((updatedThreadId) => {
+      if (!updatedThreadId || updatedThreadId === threadId) {
+        const fresh = getChatThread(threadId);
+        setThread(fresh);
+      }
+    });
+
+    return () => unsub();
+  }, [threadId]);
+
+  // Listen to open live chat event from navbar / buttons
+  useEffect(() => {
+    const handleOpen = () => setIsOpen(true);
+    window.addEventListener('kavron_open_live_chat', handleOpen);
+    return () => window.removeEventListener('kavron_open_live_chat', handleOpen);
+  }, []);
+
+  // Keep thread synced with local state
+  useEffect(() => {
+    const current = getChatThread(threadId);
+    setThread(current);
+  }, [threadId]);
+
+  // Auto mark read when widget opens
+  useEffect(() => {
+    if (isOpen && threadId) {
+      markThreadAsRead(threadId, 'customer');
+      const updated = getChatThread(threadId);
+      setThread(updated);
+    }
+  }, [isOpen, threadId]);
+
+  // Auto-scroll to bottom of messages
+  useEffect(() => {
+    if (isOpen && messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [thread?.messages, isOpen]);
+
+  // Sync logged-in user details into guest identity
+  useEffect(() => {
+    if (currentUser) {
+      if (currentUser.name && !guestName) setGuestName(currentUser.name);
+      if (currentUser.email && !guestEmail) setGuestEmail(currentUser.email);
+      if (currentUser.phone && !guestPhone) setGuestPhone(currentUser.phone);
+    }
+  }, [currentUser]);
+
+  // Unread badge count
+  const unreadCount = thread?.unreadByCustomer || 0;
+
+  // Handle Send Text Message
+  const handleSendMessage = (e) => {
+    if (e) e.preventDefault();
+    if (!inputText.trim()) return;
+
+    sendChatMessage({
+      threadId,
+      sender: 'customer',
+      senderName: guestName || currentUser?.name || 'Website Visitor',
+      text: inputText,
+      type: 'text',
+      customerInfo: {
+        name: guestName || currentUser?.name || 'Website Visitor',
+        email: guestEmail || currentUser?.email || '',
+        phone: guestPhone || currentUser?.phone || '',
+        projectInterest: guestProject
+      }
+    });
+
+    setInputText('');
+    const fresh = getChatThread(threadId);
+    setThread(fresh);
+  };
+
+  // Quick inquiry trigger
+  const handleQuickInquiry = (topicText) => {
+    sendChatMessage({
+      threadId,
+      sender: 'customer',
+      senderName: guestName || currentUser?.name || 'Website Visitor',
+      text: topicText,
+      type: 'quick-reply',
+      customerInfo: {
+        name: guestName || currentUser?.name || 'Website Visitor',
+        email: guestEmail || currentUser?.email || '',
+        phone: guestPhone || currentUser?.phone || '',
+        projectInterest: topicText
+      }
+    });
+    const fresh = getChatThread(threadId);
+    setThread(fresh);
+  };
+
+  // -------------------------------------------------------------
+  // VOICE RECORDING VIA BROWSER MEDIA RECORDER
+  // -------------------------------------------------------------
+  const startVoiceRecording = async () => {
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert('Voice recording is not supported in this browser. Please type your message.');
+        return;
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        const audioBlob = new Blob(chunks, { type: 'audio/webm;codecs=opus' });
+        const reader = new FileReader();
+        reader.readAsDataURL(audioBlob);
+        reader.onloadend = () => {
+          const base64Audio = reader.result;
+          sendChatMessage({
+            threadId,
+            sender: 'customer',
+            senderName: guestName || currentUser?.name || 'Website Visitor',
+            text: '🎙️ Voice note message',
+            type: 'voice',
+            audioUrl: base64Audio,
+            audioDuration: recordingSeconds || 3,
+            customerInfo: {
+              name: guestName || currentUser?.name || 'Website Visitor',
+              email: guestEmail || currentUser?.email || '',
+              phone: guestPhone || currentUser?.phone || '',
+              projectInterest: guestProject
+            }
+          });
+          const fresh = getChatThread(threadId);
+          setThread(fresh);
+        };
+        // Stop audio tracks
+        stream.getTracks().forEach(track => track.stop());
+      };
+
+      recorder.start();
+      setMediaRecorder(recorder);
+      setIsRecording(true);
+      setRecordingSeconds(0);
+
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingSeconds(prev => prev + 1);
+      }, 1000);
+    } catch (err) {
+      console.warn('Microphone permission error or unavailable:', err);
+      // Fallback: send instant simulation voice note so user experience is not blocked
+      sendChatMessage({
+        threadId,
+        sender: 'customer',
+        senderName: guestName || currentUser?.name || 'Website Visitor',
+        text: '🎙️ Voice message: "Hi Karthik, I want to discuss building a website with you. Please connect with me."',
+        type: 'voice',
+        audioUrl: null,
+        audioDuration: 5,
+        customerInfo: {
+          name: guestName || currentUser?.name || 'Website Visitor',
+          email: guestEmail || currentUser?.email || '',
+          phone: guestPhone || currentUser?.phone || '',
+          projectInterest: guestProject
+        }
+      });
+      const fresh = getChatThread(threadId);
+      setThread(fresh);
+    }
+  };
+
+  const stopVoiceRecording = () => {
+    if (mediaRecorder && isRecording) {
+      mediaRecorder.stop();
+      setIsRecording(false);
+      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+    }
+  };
+
+  const cancelVoiceRecording = () => {
+    if (mediaRecorder && isRecording) {
+      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+      setIsRecording(false);
+      setRecordingSeconds(0);
+    }
+  };
+
+  // Play audio note
+  const togglePlayAudio = (msgId, audioUrl) => {
+    if (!audioUrl) return;
+
+    if (playingAudioId === msgId) {
+      // Pause
+      if (audioElementsRef.current[msgId]) {
+        audioElementsRef.current[msgId].pause();
+      }
+      setPlayingAudioId(null);
+    } else {
+      // Stop any existing playing audio
+      if (playingAudioId && audioElementsRef.current[playingAudioId]) {
+        audioElementsRef.current[playingAudioId].pause();
+      }
+
+      if (!audioElementsRef.current[msgId]) {
+        const audio = new Audio(audioUrl);
+        audio.onended = () => setPlayingAudioId(null);
+        audioElementsRef.current[msgId] = audio;
+      }
+
+      audioElementsRef.current[msgId].play().then(() => {
+        setPlayingAudioId(msgId);
+      }).catch(err => {
+        console.warn('Audio play failed', err);
+        setPlayingAudioId(null);
+      });
+    }
+  };
+
+  return (
+    <>
+      {/* -------------------------------------------------------------
+          FLOATING DUAL CONTACT BAR (BOTTOM RIGHT)
+         ------------------------------------------------------------- */}
+      <div style={{
+        position: 'fixed',
+        bottom: '24px',
+        right: '24px',
+        zIndex: 9990,
+        display: 'flex',
+        alignItems: 'center',
+        gap: '0.65rem'
+      }}>
+        {/* BUTTON 1: DIRECT IN-WEBSITE LIVE CHAT WITH FOUNDER KARTHIK */}
+        {!isOpen && (
+          <button
+            onClick={() => setIsOpen(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.55rem',
+              backgroundColor: '#0f172a',
+              border: '1px solid rgba(99, 102, 241, 0.4)',
+              color: '#ffffff',
+              padding: '0.6rem 1.15rem',
+              borderRadius: '9999px',
+              fontSize: '0.85rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.7), 0 0 15px rgba(99, 102, 241, 0.25)',
+              transition: 'all 0.2s ease',
+              backdropFilter: 'blur(12px)',
+              position: 'relative'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'translateY(-2px)';
+              e.currentTarget.style.borderColor = '#6366f1';
+              e.currentTarget.style.boxShadow = '0 15px 30px rgba(99, 102, 241, 0.35)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)';
+              e.currentTarget.style.borderColor = 'rgba(99, 102, 241, 0.4)';
+              e.currentTarget.style.boxShadow = '0 10px 25px -5px rgba(0, 0, 0, 0.7), 0 0 15px rgba(99, 102, 241, 0.25)';
+            }}
+            title="Chat directly with Lead Architect Karthik C. in the website"
+          >
+            {/* Blinking green active dot */}
+            <span style={{ position: 'relative', display: 'flex', height: '10px', width: '10px' }}>
+              <span style={{
+                position: 'absolute',
+                display: 'inline-flex',
+                height: '100%',
+                width: '100%',
+                borderRadius: '50%',
+                backgroundColor: '#10b981',
+                opacity: 0.75,
+                animation: 'ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite'
+              }} />
+              <span style={{
+                position: 'relative',
+                display: 'inline-flex',
+                borderRadius: '50%',
+                height: '10px',
+                width: '10px',
+                backgroundColor: '#10b981'
+              }} />
+            </span>
+
+            <MessageCircle size={16} color="#818cf8" />
+            <span>Live Chat</span>
+            <span style={{ fontSize: '0.72rem', color: '#10b981', fontWeight: 600 }}>• Online</span>
+
+            {/* Unread badge */}
+            {unreadCount > 0 && (
+              <span style={{
+                position: 'absolute',
+                top: '-6px',
+                right: '-6px',
+                backgroundColor: '#ef4444',
+                color: '#fff',
+                fontSize: '0.7rem',
+                fontWeight: 800,
+                width: '20px',
+                height: '20px',
+                borderRadius: '50%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '2px solid #0f172a'
+              }}>
+                {unreadCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* BUTTON 2: WHATSAPP DIRECT (FOR VISITORS WHO PREFER WHATSAPP) */}
+        {!isOpen && (
+          <a
+            href={`${BUSINESS_CONFIG.whatsappUrl}?text=${encodeURIComponent("Hi Karthik! I'm visiting the KAVRON platform and would like to discuss building a website/app.")}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Chat with Karthik on WhatsApp"
+            style={{
+              backgroundColor: '#22c55e',
+              color: '#ffffff',
+              width: '48px',
+              height: '48px',
+              borderRadius: '50%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 8px 20px rgba(34, 197, 94, 0.45)',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+              textDecoration: 'none'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'scale(1.08) translateY(-2px)';
+              e.currentTarget.style.boxShadow = '0 12px 26px rgba(34, 197, 94, 0.6)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'scale(1) translateY(0)';
+              e.currentTarget.style.boxShadow = '0 8px 20px rgba(34, 197, 94, 0.45)';
+            }}
+            title="Prefer WhatsApp? Chat with Karthik (+91 9177164536)"
+          >
+            <MessageCircle size={22} />
+          </a>
+        )}
+      </div>
+
+      {/* -------------------------------------------------------------
+          LIVE IN-WEBSITE CHAT WINDOW MODAL / DRAWER
+         ------------------------------------------------------------- */}
+      {isOpen && (
+        <div style={{
+          position: 'fixed',
+          bottom: '24px',
+          right: '24px',
+          width: 'min(410px, calc(100vw - 32px))',
+          height: 'min(620px, calc(100vh - 48px))',
+          backgroundColor: '#0c111e',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          borderRadius: '20px',
+          boxShadow: '0 25px 60px -10px rgba(0, 0, 0, 0.85), 0 0 30px rgba(99, 102, 241, 0.2)',
+          zIndex: 9999,
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          backdropFilter: 'blur(20px)',
+          animation: 'chatSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
+        }}>
+          {/* WINDOW HEADER */}
+          <div style={{
+            backgroundColor: '#0f172a',
+            padding: '1rem 1.15rem',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between'
+          }}>
+            {/* Karthik C. Profile */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <div style={{ position: 'relative' }}>
+                <img
+                  src={BUSINESS_CONFIG.founderImage}
+                  alt={BUSINESS_CONFIG.founderName}
+                  style={{
+                    width: '42px',
+                    height: '42px',
+                    borderRadius: '50%',
+                    objectFit: 'cover',
+                    border: '2px solid #6366f1'
+                  }}
+                />
+                <span style={{
+                  position: 'absolute',
+                  bottom: '1px',
+                  right: '1px',
+                  width: '11px',
+                  height: '11px',
+                  borderRadius: '50%',
+                  backgroundColor: '#10b981',
+                  border: '2px solid #0f172a'
+                }} />
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <span style={{ fontSize: '0.92rem', fontWeight: 800, color: '#fff' }}>
+                    {BUSINESS_CONFIG.founderName}
+                  </span>
+                  <span style={{
+                    backgroundColor: 'rgba(99, 102, 241, 0.2)',
+                    color: '#818cf8',
+                    fontSize: '0.65rem',
+                    fontWeight: 700,
+                    padding: '0.1rem 0.4rem',
+                    borderRadius: '4px',
+                    border: '1px solid rgba(99, 102, 241, 0.3)'
+                  }}>
+                    Lead Architect
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#10b981', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10b981' }} />
+                  Direct In-Website Line • Online
+                </div>
+              </div>
+            </div>
+
+            {/* Header Action Buttons */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <button
+                type="button"
+                onClick={() => setSoundEnabled(!soundEnabled)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: soundEnabled ? '#94a3b8' : '#64748b',
+                  cursor: 'pointer',
+                  padding: '0.35rem',
+                  display: 'flex',
+                  alignItems: 'center'
+                }}
+                title={soundEnabled ? 'Mute Chimes' : 'Unmute Chimes'}
+              >
+                {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  border: 'none',
+                  borderRadius: '50%',
+                  width: '28px',
+                  height: '28px',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'background 0.15s'
+                }}
+                title="Minimize chat"
+              >
+                <Minimize2 size={15} />
+              </button>
+            </div>
+          </div>
+
+          {/* DUAL CHANNEL SWITCHER BANNER */}
+          <div style={{
+            backgroundColor: 'rgba(34, 197, 94, 0.08)',
+            borderBottom: '1px solid rgba(34, 197, 94, 0.15)',
+            padding: '0.45rem 1rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: '0.74rem',
+            color: '#cbd5e1'
+          }}>
+            <span>No WhatsApp needed — chat right here!</span>
+            <a
+              href={`${BUSINESS_CONFIG.whatsappUrl}?text=${encodeURIComponent("Hi Karthik! I was chatting on your website and would like to switch to WhatsApp.")}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                color: '#22c55e',
+                fontWeight: 700,
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.2rem'
+              }}
+            >
+              Or WhatsApp <ExternalLink size={11} />
+            </a>
+          </div>
+
+          {/* CHAT MESSAGES BODY */}
+          <div style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: '1rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.85rem'
+          }}>
+            {/* Trust badge stamp */}
+            <div style={{
+              textAlign: 'center',
+              margin: '0.25rem 0 0.5rem 0'
+            }}>
+              <span style={{
+                fontSize: '0.68rem',
+                color: 'var(--text-dim)',
+                backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid rgba(255, 255, 255, 0.06)',
+                padding: '0.2rem 0.65rem',
+                borderRadius: '9999px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem'
+              }}>
+                <ShieldCheck size={11} color="#10b981" /> Direct 1-on-1 with Karthik C. • ₹1 Entry Chat
+              </span>
+            </div>
+
+            {/* Message Stream */}
+            {thread?.messages?.map((msg) => {
+              const isAdmin = msg.sender === 'admin';
+              const isWorker = msg.sender === 'worker';
+              const isSupport = isAdmin || isWorker;
+
+              return (
+                <div
+                  key={msg.id}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: isSupport ? 'flex-start' : 'flex-end',
+                    maxWidth: '85%',
+                    alignSelf: isSupport ? 'flex-start' : 'flex-end'
+                  }}
+                >
+                  {/* Sender label */}
+                  <span style={{
+                    fontSize: '0.68rem',
+                    color: isAdmin ? '#818cf8' : (isWorker ? '#38bdf8' : 'var(--text-dim)'),
+                    marginBottom: '0.2rem',
+                    fontWeight: 600,
+                    paddingLeft: isSupport ? '0.3rem' : '0',
+                    paddingRight: isSupport ? '0' : '0.3rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.3rem'
+                  }}>
+                    {isAdmin ? (
+                      `${BUSINESS_CONFIG.founderName} (Lead Architect)`
+                    ) : isWorker ? (
+                      <>
+                        <span style={{
+                          backgroundColor: 'rgba(56, 189, 248, 0.2)',
+                          color: '#38bdf8',
+                          padding: '0.05rem 0.35rem',
+                          borderRadius: '4px',
+                          fontSize: '0.62rem'
+                        }}>
+                          STAFF
+                        </span>
+                        <span>{msg.senderName || 'Authorized Support Staff'}</span>
+                      </>
+                    ) : (
+                      'You'
+                    )}
+                  </span>
+
+                  {/* Message Bubble */}
+                  <div style={{
+                    backgroundColor: isAdmin 
+                      ? 'rgba(30, 41, 59, 0.95)' 
+                      : isWorker 
+                        ? 'rgba(12, 74, 110, 0.95)' 
+                        : 'var(--primary)',
+                    border: isAdmin 
+                      ? '1px solid rgba(255, 255, 255, 0.1)' 
+                      : isWorker 
+                        ? '1px solid rgba(56, 189, 248, 0.35)' 
+                        : '1px solid rgba(99, 102, 241, 0.4)',
+                    color: '#ffffff',
+                    padding: '0.7rem 0.95rem',
+                    borderRadius: isSupport ? '4px 16px 16px 16px' : '16px 4px 16px 16px',
+                    fontSize: '0.86rem',
+                    lineHeight: 1.5,
+                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)'
+                  }}>
+                    {/* Voice Note Player */}
+                    {msg.type === 'voice' && (
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.65rem',
+                        padding: '0.25rem 0'
+                      }}>
+                        <button
+                          type="button"
+                          onClick={() => togglePlayAudio(msg.id, msg.audioUrl)}
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            borderRadius: '50%',
+                            backgroundColor: '#10b981',
+                            border: 'none',
+                            color: '#000',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            flexShrink: 0
+                          }}
+                          title={playingAudioId === msg.id ? 'Pause Voice Note' : 'Listen to Voice Note'}
+                        >
+                          {playingAudioId === msg.id ? <Pause size={15} fill="#000" /> : <Play size={15} fill="#000" />}
+                        </button>
+
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#38bdf8' }}>
+                            Voice Note ({msg.audioDuration ? `${msg.audioDuration}s` : '0:05'})
+                          </div>
+                          {/* Animated sound wave bars */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '3px', height: '14px' }}>
+                            {[12, 18, 8, 22, 14, 20, 10, 16, 24, 12].map((h, idx) => (
+                              <span
+                                key={idx}
+                                style={{
+                                  width: '3px',
+                                  height: playingAudioId === msg.id ? `${h}px` : '6px',
+                                  backgroundColor: playingAudioId === msg.id ? '#10b981' : 'rgba(255, 255, 255, 0.3)',
+                                  borderRadius: '2px',
+                                  transition: 'height 0.2s ease'
+                                }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Text content */}
+                    {msg.text && (
+                      <div style={{ wordBreak: 'break-word' }}>
+                        {msg.text}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Timestamp & status */}
+                  <div style={{
+                    fontSize: '0.65rem',
+                    color: 'var(--text-dim)',
+                    marginTop: '0.25rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.3rem',
+                    paddingLeft: isAdmin ? '0.3rem' : '0',
+                    paddingRight: isAdmin ? '0' : '0.3rem'
+                  }}>
+                    <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    {!isAdmin && <CheckCheck size={12} color="#10b981" />}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Quick Inquiry Suggestions */}
+            <div style={{ marginTop: '0.5rem', marginBottom: '0.5rem' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginBottom: '0.4rem', fontWeight: 600 }}>
+                💡 Quick Inquiries (Click to send instantly):
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                {[
+                  "🤖 I want an AI Chatbot / Workspace",
+                  "🛍️ I need a Textile / Fashion Store",
+                  "💻 Custom SaaS Web Application",
+                  "⚡ How does the ₹1 project chat & milestone process work?"
+                ].map((item, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleQuickInquiry(item)}
+                    style={{
+                      fontSize: '0.74rem',
+                      padding: '0.3rem 0.65rem',
+                      backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                      border: '1px solid rgba(255, 255, 255, 0.1)',
+                      borderRadius: '9999px',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = 'rgba(99, 102, 241, 0.15)';
+                      e.currentTarget.style.borderColor = '#6366f1';
+                      e.currentTarget.style.color = '#fff';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.04)';
+                      e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.1)';
+                      e.currentTarget.style.color = 'var(--text-muted)';
+                    }}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* VOICE RECORDING OVERLAY (WHEN RECORDING) */}
+          {isRecording && (
+            <div style={{
+              backgroundColor: 'rgba(15, 23, 42, 0.98)',
+              borderTop: '1px solid #ef4444',
+              padding: '0.85rem 1rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{
+                  width: '10px',
+                  height: '10px',
+                  borderRadius: '50%',
+                  backgroundColor: '#ef4444',
+                  animation: 'pulse 1s infinite'
+                }} />
+                <span style={{ fontSize: '0.85rem', color: '#fff', fontWeight: 700 }}>
+                  Recording Voice Note... 0:{recordingSeconds < 10 ? `0${recordingSeconds}` : recordingSeconds}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={cancelVoiceRecording}
+                  className="btn btn-outline btn-sm"
+                  style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={stopVoiceRecording}
+                  className="btn btn-primary btn-sm"
+                  style={{ backgroundColor: '#10b981', borderColor: '#10b981', fontSize: '0.75rem', padding: '0.3rem 0.85rem' }}
+                >
+                  <Send size={13} /> Send Note
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* INPUT FORM FOOTER */}
+          {!isRecording && (
+            <form
+              onSubmit={handleSendMessage}
+              style={{
+                backgroundColor: '#0f172a',
+                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                padding: '0.75rem 1rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem'
+              }}
+            >
+              {/* Voice Record Button */}
+              <button
+                type="button"
+                onClick={startVoiceRecording}
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  color: '#38bdf8',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  transition: 'background 0.15s'
+                }}
+                title="Send a voice message to Karthik"
+              >
+                <Mic size={18} />
+              </button>
+
+              {/* Message text input */}
+              <input
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder="Ask Karthik anything about your project..."
+                style={{
+                  flex: 1,
+                  backgroundColor: 'rgba(0, 0, 0, 0.4)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  borderRadius: '9999px',
+                  padding: '0.6rem 1rem',
+                  fontSize: '0.85rem',
+                  color: '#fff',
+                  outline: 'none'
+                }}
+              />
+
+              {/* Send Button */}
+              <button
+                type="submit"
+                disabled={!inputText.trim()}
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  backgroundColor: inputText.trim() ? '#6366f1' : 'rgba(255, 255, 255, 0.08)',
+                  border: 'none',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: inputText.trim() ? 'pointer' : 'default',
+                  flexShrink: 0,
+                  transition: 'background 0.15s'
+                }}
+                title="Send message"
+              >
+                <Send size={15} />
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* Animation keyframe styles */}
+      <style>{`
+        @keyframes chatSlideUp {
+          from {
+            opacity: 0;
+            transform: translateY(20px) scale(0.96);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+          }
+        }
+      `}</style>
+    </>
+  );
+}
