@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+data
+scripts
+*.pdf
+scratch*
+dist
+node_modules
