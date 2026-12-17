@@ -27,7 +27,6 @@ import {
   Palette,
   Sliders,
   Briefcase,
-  Star,
   Mail,
   Phone
 } from 'lucide-react';
@@ -94,28 +93,7 @@ export default function HomePage() {
     },
     {
       q: "Do we work directly with the engineer building our project?",
-      a: "Yes. You collaborate directly with Lead Architect Karthik C. from initial discovery through deployment, with direct WhatsApp, live chat, and milestone portal tracking."
-    }
-  ];
-
-  const testimonials = [
-    {
-      quote: "Karthik transformed our studio presence with sub-second speed and direct WhatsApp booking. Communication was crystal clear from day one.",
-      author: "Rahul Sharma",
-      role: "Founder, Almost Friends Studio",
-      project: "Creative Studio Platform"
-    },
-    {
-      quote: "The custom examination portal cut our manual hall ticket and grading workload from days down to minutes with rock-solid role permissions.",
-      author: "Dr. Srinivas Rao",
-      role: "Academic Coordinator",
-      project: "Institution Management System"
-    },
-    {
-      quote: "Zero agency fluff and clean, maintainable React code. We received full repository ownership and transparent milestone delivery right on schedule.",
-      author: "Vikram Reddy",
-      role: "Director, Reddy Foods",
-      project: "Commerce & Ordering Platform"
+      a: "Yes. You collaborate directly with Sole Founder & Lead Architect Karthik C. from initial discovery through deployment, with direct WhatsApp, live chat, and milestone portal tracking."
     }
   ];
 
@@ -906,71 +884,37 @@ export default function HomePage() {
       </section>
 
       {/* ====================================================================
-          7. TESTIMONIALS (LIGHT CONTRAST #F5F7FB)
+          7. SOLE FOUNDER & LEAD ARCHITECT PROFILE (IVORY WHITE & CHAMPAGNE GOLD)
          ==================================================================== */}
-      <section className="section-light" style={{ paddingTop: '5rem', paddingBottom: '5rem' }}>
-        <div className="max-w-7xl">
-          <Reveal>
-            <div style={{ textAlign: 'center', maxWidth: '680px', margin: '0 auto 3rem auto' }}>
-              <span className="badge badge-light" style={{ marginBottom: '0.75rem' }}>
-                Client Outcomes
-              </span>
-              <h2 style={{ fontSize: 'clamp(1.9rem, 3.8vw, 2.65rem)', color: '#0B1220', marginBottom: '0.6rem' }}>
-                Trusted by Founders &amp; Institutions
-              </h2>
-            </div>
-          </Reveal>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>
-            {testimonials.map((t, idx) => (
-              <Reveal key={idx} delay={idx * 80}>
-                <div className="card-light" style={{ padding: '1.85rem', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                  <div>
-                    <div style={{ display: 'flex', gap: '0.2rem', marginBottom: '0.9rem' }}>
-                      {[...Array(5)].map((_, s) => (
-                        <Star key={s} size={15} fill="#2563EB" color="#2563EB" />
-                      ))}
-                    </div>
-                    <p style={{ fontSize: '0.94rem', color: '#1E293B', lineHeight: 1.65, marginBottom: '1.25rem' }}>
-                      "{t.quote}"
-                    </p>
-                  </div>
-                  <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: '0.9rem' }}>
-                    <div style={{ fontWeight: 700, color: '#0B1220', fontSize: '0.92rem' }}>{t.author}</div>
-                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>{t.role} • {t.project}</div>
-                  </div>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ====================================================================
-          8. LEAD ARCHITECT PROFILE
-         ==================================================================== */}
-      <section style={{ paddingTop: '5.5rem', paddingBottom: '5.5rem', backgroundColor: '#0B1220' }}>
+      <section style={{
+        paddingTop: '5.5rem',
+        paddingBottom: '5.5rem',
+        background: 'linear-gradient(180deg, #FFFFFF 0%, #FDFBF7 100%)',
+        borderTop: '1px solid rgba(200, 162, 74, 0.25)',
+        borderBottom: '1px solid rgba(200, 162, 74, 0.25)'
+      }}>
         <div className="max-w-7xl">
           <Reveal>
             <div style={{
-              backgroundColor: '#111827',
-              border: '1px solid rgba(37, 99, 235, 0.28)',
+              backgroundColor: '#FFFFFF',
+              border: '1px solid rgba(200, 162, 74, 0.36)',
               borderRadius: 'var(--radius-xl)',
               padding: 'clamp(1.75rem, 4vw, 3rem)',
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
               gap: '2.75rem',
-              alignItems: 'center'
+              alignItems: 'center',
+              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.06)'
             }}>
               <div style={{ textAlign: 'center' }}>
                 <div style={{
                   width: '170px',
                   height: '170px',
                   borderRadius: '50%',
-                  padding: '3px',
-                  background: 'linear-gradient(135deg, #2563EB, #22D3EE)',
+                  padding: '4px',
+                  background: 'linear-gradient(135deg, #D9B45A 0%, #B88A2E 50%, #F0D68A 100%)',
                   margin: '0 auto 1.15rem auto',
-                  boxShadow: '0 0 30px rgba(37, 99, 235, 0.35)'
+                  boxShadow: '0 14px 34px rgba(184, 138, 46, 0.25)'
                 }}>
                   <img
                     src={founderProfile.photo}
@@ -979,40 +923,68 @@ export default function HomePage() {
                     onError={(e) => { e.currentTarget.src = '/assets/founder/karthik.jpg'; }}
                   />
                 </div>
-                <h3 style={{ fontSize: '1.45rem', color: '#FFFFFF', marginBottom: '0.2rem' }}>{founderProfile.name}</h3>
-                <div style={{ fontSize: '0.88rem', color: '#22D3EE', fontWeight: 600, marginBottom: '0.85rem' }}>
-                  Founder &amp; Lead Architect
+                <h3 style={{ fontSize: '1.45rem', color: '#0F172A', marginBottom: '0.2rem', fontWeight: 800 }}>{founderProfile.name}</h3>
+                <div style={{ fontSize: '0.88rem', color: '#8E691E', fontWeight: 700, marginBottom: '0.85rem' }}>
+                  Sole Founder &amp; Lead Architect
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', justifyContent: 'center', marginBottom: '1.1rem' }}>
-                  <span className="badge badge-primary">B.Tech AI</span>
-                  <span className="badge badge-primary">Full-Stack</span>
-                  <span className="badge badge-primary">Cybersecurity</span>
+                  <span className="badge badge-gold">B.Tech AI</span>
+                  <span className="badge badge-gold">Full-Stack</span>
+                  <span className="badge badge-gold">Cybersecurity</span>
                 </div>
                 <div style={{ display: 'flex', gap: '0.65rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-                  <a href={founderProfile.linkedinUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                  <a
+                    href={founderProfile.linkedinUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-sm"
+                    style={{
+                      backgroundColor: '#FDFBF7',
+                      color: '#0F172A',
+                      border: '1px solid rgba(200, 162, 74, 0.45)'
+                    }}
+                  >
                     LinkedIn ↗
                   </a>
-                  <a href={founderProfile.portfolioUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                  <a
+                    href={founderProfile.portfolioUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-sm"
+                    style={{
+                      backgroundColor: '#FDFBF7',
+                      color: '#0F172A',
+                      border: '1px solid rgba(200, 162, 74, 0.45)'
+                    }}
+                  >
                     Portfolio ↗
                   </a>
                 </div>
               </div>
 
               <div>
-                <span className="badge badge-cyan" style={{ marginBottom: '0.75rem' }}>
-                  Direct Engineering Leadership
+                <span className="badge badge-gold" style={{ marginBottom: '0.75rem' }}>
+                  Single-Founder Engineering Leadership
                 </span>
-                <h2 style={{ fontSize: 'clamp(1.7rem, 3.2vw, 2.35rem)', color: '#FFFFFF', marginBottom: '0.9rem' }}>
-                  Work Directly With the Engineer Building Your Platform
+                <h2 style={{ fontSize: 'clamp(1.7rem, 3.2vw, 2.35rem)', color: '#0F172A', marginBottom: '0.9rem' }}>
+                  Work Directly With the Sole Founder Building Your Platform
                 </h2>
-                <p style={{ color: '#94A3B8', fontSize: '0.96rem', lineHeight: 1.65, marginBottom: '1.5rem' }}>
-                  At <strong style={{ color: '#FFFFFF' }}>KAVRON</strong>, there are no account middlemen or outsourced codebases. Every architecture decision, database schema, security check, and interface detail is crafted directly with accountability.
+                <p style={{ color: '#475569', fontSize: '0.96rem', lineHeight: 1.7, marginBottom: '1.5rem' }}>
+                  <strong style={{ color: '#0F172A' }}>KAVRON</strong> is founded and engineered solely by <strong style={{ color: '#0F172A' }}>Karthik C.</strong> — with zero co-founders, zero account middlemen, and zero outsourced codebases. Every architecture decision, database schema, security check, and interface detail is crafted directly with full accountability.
                 </p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem' }}>
                   <button onClick={() => openStartProjectModal()} className="btn btn-primary">
                     <Sparkles size={16} /> Start a Project
                   </button>
-                  <button onClick={() => navigateTo('about')} className="btn btn-secondary">
+                  <button
+                    onClick={() => navigateTo('about')}
+                    className="btn"
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      color: '#0F172A',
+                      border: '1px solid rgba(200, 162, 74, 0.5)'
+                    }}
+                  >
                     About Karthik C.
                   </button>
                 </div>

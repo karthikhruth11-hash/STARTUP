@@ -427,6 +427,12 @@ input, textarea, select {
   border: 1px solid #BFDBFE;
 }
 
+.badge-gold {
+  background: rgba(200, 162, 74, 0.14);
+  color: #7A5612;
+  border: 1px solid rgba(200, 162, 74, 0.45);
+}
+
 /* Inputs & Form Controls */
 .form-group {
   margin-bottom: 1.25rem;
