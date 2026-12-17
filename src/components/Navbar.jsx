@@ -86,48 +86,7 @@ export default function Navbar() {
   return (
     <>
       {/* ====================================================================
-          1. TOP EXECUTIVE ANNOUNCEMENT / STATUS BAR (MONOCHROME LUXURY)
-          ==================================================================== */}
-      <div className="nav-top-banner">
-        <div className="nav-top-inner">
-          {/* Left: Project Status */}
-          <div className="nav-top-left">
-            <span className="status-indicator">
-              <span className="status-dot" />
-              Accepting Client Projects for Q4 2026
-            </span>
-            <span className="hide-on-tablet-down status-divider">/</span>
-            <span className="hide-on-tablet-down status-subtext">
-              Lead Architect Karthik C. • 100% Source Code Ownership & Sub-Second Latency
-            </span>
-          </div>
-
-          {/* Right: Currency & Direct Executive Consultation */}
-          <div className="nav-top-right">
-            <a
-              href={`${BUSINESS_CONFIG.whatsappUrl}?text=${encodeURIComponent("Hello Karthik, I would like to schedule a private consultation for a bespoke web development build.")}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="currency-toggle-btn hide-on-mobile"
-              title="Direct WhatsApp Consultation"
-            >
-              <MessageCircle size={12} />
-              <span>WhatsApp: +91 9177164536</span>
-            </a>
-
-            <button
-              onClick={toggleCurrencyMode}
-              className="currency-toggle-btn hide-on-mobile"
-              title="Toggle Currency"
-            >
-              {currencyMode === 'inr' ? 'Currency: INR (₹)' : currencyMode === 'usd' ? 'Currency: USD ($)' : 'Currency: INR & USD'}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ====================================================================
-          2. MAIN STICKY HEADER (RESPONSIVE FOR ALL SCREENS)
+          1. SINGLE-TIER EXECUTIVE NAVIGATION BAR (PEARL WHITE & CHAMPAGNE GOLD)
           ==================================================================== */}
       <header className={`main-header ${isScrolled ? 'header-scrolled' : ''}`}>
         <div className="header-container">
@@ -251,6 +210,15 @@ export default function Navbar() {
               <MessageCircle size={14} />
               <span className="hide-on-compact-desktop">WhatsApp</span>
             </a>
+
+            {/* Compact Currency Switch */}
+            <button
+              onClick={toggleCurrencyMode}
+              className="signin-btn hide-on-compact-desktop"
+              title="Switch Currency (INR / USD)"
+            >
+              {currencyMode === 'inr' ? '₹ INR' : currencyMode === 'usd' ? '$ USD' : '₹ / $'}
+            </button>
 
             {/* Client Portal Authentication */}
             {currentUser ? (

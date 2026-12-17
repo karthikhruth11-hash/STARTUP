@@ -122,24 +122,24 @@ export default function HomePage() {
   return (
     <div style={{ color: 'var(--text-main)', overflowX: 'hidden' }}>
       {/* ====================================================================
-          1. PREMIUM HERO SECTION (LUXURY IVORY WHITE & CHAMPAGNE GOLD CONTRAST)
+          1. PREMIUM HERO SECTION (LUMINOUS IVORY WHITE & CHAMPAGNE GOLD)
          ==================================================================== */}
       <section style={{
         position: 'relative',
-        paddingTop: 'clamp(2.5rem, 5vw, 4.25rem)',
+        paddingTop: 'clamp(2.75rem, 5vw, 4.25rem)',
         paddingBottom: 'clamp(3.25rem, 6vw, 4.75rem)',
-        background: 'linear-gradient(155deg, #090D16 0%, #111827 55%, #161F30 100%)',
-        borderBottom: '1px solid rgba(200, 162, 74, 0.28)',
+        background: 'linear-gradient(160deg, #FFFFFF 0%, #FDFBF7 52%, #F6EFE0 100%)',
+        borderBottom: '1px solid rgba(200, 162, 74, 0.34)',
         overflow: 'hidden'
       }}>
-        {/* Subtle Champagne Gold Ambient Glows */}
+        {/* Subtle Champagne Gold Ambient Silk Auras */}
         <div style={{
           position: 'absolute',
           top: '-18%',
-          left: '16%',
+          left: '14%',
           width: '620px',
           height: '420px',
-          background: 'radial-gradient(circle, rgba(200, 162, 74, 0.22), transparent 70%)',
+          background: 'radial-gradient(circle, rgba(200, 162, 74, 0.16), transparent 70%)',
           pointerEvents: 'none'
         }} />
         <div style={{
@@ -148,7 +148,7 @@ export default function HomePage() {
           right: '8%',
           width: '520px',
           height: '380px',
-          background: 'radial-gradient(circle, rgba(255, 255, 255, 0.08), transparent 68%)',
+          background: 'radial-gradient(circle, rgba(234, 209, 138, 0.22), transparent 68%)',
           pointerEvents: 'none'
         }} />
 
@@ -158,38 +158,53 @@ export default function HomePage() {
             gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
             gap: '3rem',
             alignItems: 'center',
-            marginBottom: '3.5rem'
+            marginBottom: '3.25rem'
           }}>
             {/* Left Copy & CTAs */}
             <Reveal>
               <div>
-                <div className="badge badge-cyan" style={{ marginBottom: '1.35rem' }}>
-                  <Sparkles size={13} /> KAVRON • International Digital Engineering Studio
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  fontSize: '0.73rem',
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.08em',
+                  padding: '0.35rem 0.9rem',
+                  borderRadius: '9999px',
+                  backgroundColor: '#FFFFFF',
+                  color: '#96701B',
+                  border: '1px solid rgba(200, 162, 74, 0.48)',
+                  boxShadow: '0 4px 14px rgba(200, 162, 74, 0.14)',
+                  marginBottom: '1.35rem'
+                }}>
+                  <Sparkles size={13} color="#C8A24A" /> KAVRON • International Digital Engineering Studio
                 </div>
 
                 <h1 style={{
-                  fontSize: 'clamp(2.35rem, 4.8vw, 3.85rem)',
+                  fontSize: 'clamp(2.35rem, 4.6vw, 3.75rem)',
                   fontWeight: 800,
                   letterSpacing: '-0.03em',
-                  lineHeight: 1.1,
+                  lineHeight: 1.09,
                   marginBottom: '1.35rem',
-                  color: '#FFFFFF'
+                  color: '#0F172A'
                 }}>
                   Engineering Websites, Apps &amp;{' '}
-                  <span className="gradient-brand-text">AI Systems Built to Scale.</span>
+                  <span className="gradient-brand-light">AI Systems Built to Scale.</span>
                 </h1>
 
                 <p style={{
-                  fontSize: 'clamp(1rem, 1.6vw, 1.14rem)',
-                  color: '#94A3B8',
+                  fontSize: 'clamp(1rem, 1.5vw, 1.12rem)',
+                  color: '#475569',
                   lineHeight: 1.7,
-                  maxWidth: '600px',
+                  maxWidth: '580px',
                   marginBottom: '2rem'
                 }}>
-                  KAVRON designs and builds high-performance corporate websites, full-stack web applications, mobile apps, and intelligent AI solutions. Engineered directly by <strong style={{ color: '#FFFFFF' }}>Lead Architect Karthik C.</strong> with 100% source code ownership.
+                  KAVRON designs and builds high-performance corporate websites, full-stack web applications, mobile apps, and autonomous 24/7 AI solutions. Engineered by <strong style={{ color: '#0F172A' }}>Lead Architect Karthik C.</strong> with 100% source code ownership.
                 </p>
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.9rem', marginBottom: '2rem' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem', marginBottom: '2rem' }}>
                   <button
                     onClick={() => openCustomizeModal({ packageId: activePackages[0]?.id, name: activePackages[0]?.name || 'Custom Build', subcategory: 'Direct Order' }, 1)}
                     className="btn btn-primary btn-lg"
@@ -200,7 +215,7 @@ export default function HomePage() {
 
                   <button
                     onClick={() => navigateTo('services')}
-                    className="btn btn-secondary btn-lg"
+                    className="btn btn-light-outline btn-lg"
                   >
                     Explore Services
                   </button>
@@ -209,22 +224,22 @@ export default function HomePage() {
                     href={`${BUSINESS_CONFIG.whatsappUrl}?text=${encodeURIComponent("Hello Karthik, I would like to discuss a website or software project with KAVRON.")}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="btn btn-outline btn-lg"
+                    className="btn btn-light-outline btn-lg"
                   >
-                    <MessageCircle size={17} color="#22D3EE" />
+                    <MessageCircle size={17} color="#96701B" />
                     <span>WhatsApp</span>
                   </a>
                 </div>
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem', fontSize: '0.84rem', color: '#CBD5E1' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem', fontSize: '0.84rem', color: '#334155', fontWeight: 600 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <CheckCircle2 size={15} color="#22D3EE" /> 100% Code Ownership
+                    <CheckCircle2 size={15} color="#96701B" /> 100% Code Ownership
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <CheckCircle2 size={15} color="#22D3EE" /> Zero Monthly Subscriptions
+                    <CheckCircle2 size={15} color="#96701B" /> Zero Monthly Subscriptions
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <CheckCircle2 size={15} color="#22D3EE" /> Fast 3–14 Day Delivery
+                    <CheckCircle2 size={15} color="#96701B" /> Fast 3–14 Day Delivery
                   </span>
                 </div>
               </div>
@@ -238,41 +253,41 @@ export default function HomePage() {
             </Reveal>
           </div>
 
-          {/* Animated Metrics Trust Bar */}
+          {/* Animated Metrics Trust Bar (White Pearl & Gold) */}
           <Reveal delay={200}>
             <div style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
               gap: '1.25rem',
-              padding: '1.5rem 1.75rem',
-              backgroundColor: 'rgba(17, 24, 39, 0.85)',
-              border: '1px solid rgba(37, 99, 235, 0.25)',
+              padding: '1.45rem 1.75rem',
+              backgroundColor: '#FFFFFF',
+              border: '1px solid rgba(200, 162, 74, 0.36)',
               borderRadius: 'var(--radius-lg)',
-              backdropFilter: 'blur(12px)'
+              boxShadow: '0 14px 36px -10px rgba(150, 112, 27, 0.14)'
             }}>
               <div>
-                <div style={{ fontSize: '1.9rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-display)' }}>
+                <div style={{ fontSize: '1.9rem', fontWeight: 800, color: '#0F172A', fontFamily: 'var(--font-display)' }}>
                   <AnimatedCounter target={12} suffix="+" />
                 </div>
-                <div style={{ fontSize: '0.82rem', color: '#94A3B8' }}>Specialized Tech Services</div>
+                <div style={{ fontSize: '0.82rem', color: '#475569', fontWeight: 600 }}>Specialized Tech Services</div>
               </div>
               <div>
-                <div style={{ fontSize: '1.9rem', fontWeight: 800, color: '#22D3EE', fontFamily: 'var(--font-display)' }}>
+                <div style={{ fontSize: '1.9rem', fontWeight: 800, color: '#96701B', fontFamily: 'var(--font-display)' }}>
                   <AnimatedCounter target={99} suffix="%" />
                 </div>
-                <div style={{ fontSize: '0.82rem', color: '#94A3B8' }}>Performance &amp; Core Vitals</div>
+                <div style={{ fontSize: '0.82rem', color: '#475569', fontWeight: 600 }}>Performance &amp; Core Vitals</div>
               </div>
               <div>
-                <div style={{ fontSize: '1.9rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-display)' }}>
+                <div style={{ fontSize: '1.9rem', fontWeight: 800, color: '#0F172A', fontFamily: 'var(--font-display)' }}>
                   <AnimatedCounter target={100} suffix="%" />
                 </div>
-                <div style={{ fontSize: '0.82rem', color: '#94A3B8' }}>Source Code Ownership</div>
+                <div style={{ fontSize: '0.82rem', color: '#475569', fontWeight: 600 }}>Source Code Ownership</div>
               </div>
               <div>
-                <div style={{ fontSize: '1.9rem', fontWeight: 800, color: '#22D3EE', fontFamily: 'var(--font-display)' }}>
-                  <AnimatedCounter target={24} suffix="h" />
+                <div style={{ fontSize: '1.9rem', fontWeight: 800, color: '#96701B', fontFamily: 'var(--font-display)' }}>
+                  <AnimatedCounter target={24} suffix="/7" />
                 </div>
-                <div style={{ fontSize: '0.82rem', color: '#94A3B8' }}>Direct Architect Response</div>
+                <div style={{ fontSize: '0.82rem', color: '#475569', fontWeight: 600 }}>Autonomous AI Architect</div>
               </div>
             </div>
           </Reveal>
@@ -283,21 +298,21 @@ export default function HomePage() {
           1B. WHITE LUXURY VISUAL PROOF & CLIENT GROWTH GRAPHS
          ==================================================================== */}
       <section style={{
-        paddingTop: '4.75rem',
-        paddingBottom: '4.75rem',
-        background: 'linear-gradient(180deg, #FFFFFF 0%, #F4F7FB 100%)',
-        color: '#0B1220',
-        borderBottom: '1px solid #E2E8F0'
+        paddingTop: '4.5rem',
+        paddingBottom: '4.5rem',
+        background: 'linear-gradient(180deg, #FFFFFF 0%, #FDFBF7 100%)',
+        color: '#0F172A',
+        borderBottom: '1px solid #E8DFCB'
       }}>
         <div className="max-w-7xl">
           <Reveal>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1.25rem', marginBottom: '2.5rem' }}>
               <div style={{ maxWidth: '680px' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.28rem 0.85rem', borderRadius: '9999px', backgroundColor: '#EFF6FF', color: '#1D4ED8', fontSize: '0.74rem', fontWeight: 800, border: '1px solid #BFDBFE', marginBottom: '0.75rem' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.28rem 0.85rem', borderRadius: '9999px', backgroundColor: '#F8F2E4', color: '#96701B', fontSize: '0.74rem', fontWeight: 800, border: '1px solid rgba(200, 162, 74, 0.45)', marginBottom: '0.75rem' }}>
                   <Sparkles size={13} /> Measurable Engineering Impact
                 </span>
-                <h2 style={{ fontSize: 'clamp(1.9rem, 3.8vw, 2.65rem)', color: '#0B1220', marginBottom: '0.5rem', fontWeight: 800 }}>
-                  Why Leading Businesses Choose KAVRON Over Standard Agencies
+                <h2 style={{ fontSize: 'clamp(1.9rem, 3.8vw, 2.65rem)', color: '#0F172A', marginBottom: '0.5rem', fontWeight: 800 }}>
+                  Why Leading Businesses Choose KARVAN Over Standard Agencies
                 </h2>
                 <p style={{ color: '#475569', fontSize: '1rem', lineHeight: 1.65 }}>
                   Real production architecture built for speed, trust, and client conversion — backed by verified Lighthouse benchmarks and clean full-stack ownership.
