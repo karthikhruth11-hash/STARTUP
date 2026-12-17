@@ -146,6 +146,8 @@ export default function ClientConsultancyHub({ currentUser, projects = [], onCre
     if (!messageOverride) setSupportAiInput('');
     setSupportAiMessages((prev) => [...prev, { role: 'user', text: query }]);
     setSupportAiLoading(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 18000);
     try {
       const history = supportAiMessages.slice(-6).map((m) => ({
         role: m.role === 'user' ? 'user' : 'assistant',
@@ -153,6 +155,7 @@ export default function ClientConsultancyHub({ currentUser, projects = [], onCre
       }));
       const res = await apiRequest('/api/public/ai-concierge', {
         method: 'POST',
+        signal: controller.signal,
         body: JSON.stringify({
           message: query,
           history,
@@ -167,13 +170,19 @@ export default function ClientConsultancyHub({ currentUser, projects = [], onCre
           ...prev,
           { role: 'assistant', text: res.reply, steps: res.steps || [], engine: res.llmEngine?.provider || 'ai' }
         ]);
+        return;
       }
+      setSupportAiMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: `I have logged your query "${query}". For immediate help with billing, UPI UTR verification, or staging links, share your Order/Ticket ID here or message Sole Founder Karthik C. on WhatsApp (+${BUSINESS_CONFIG.whatsappNumber}).` }
+      ]);
     } catch {
       setSupportAiMessages((prev) => [
         ...prev,
-        { role: 'assistant', text: 'Your request is noted — you can also submit a formal Support Ticket on the left or reach Sole Founder Karthik C. on WhatsApp +91 9177164536.' }
+        { role: 'assistant', text: `Your request is noted — if our live AI queue is busy right now, open a Support Ticket on the left with your UTR/Order ID or message Sole Founder Karthik C. directly on WhatsApp (+${BUSINESS_CONFIG.whatsappNumber}).` }
       ]);
     } finally {
+      clearTimeout(timer);
       setSupportAiLoading(false);
     }
   };

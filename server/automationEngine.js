@@ -316,17 +316,23 @@ export async function handlePublicAiConcierge(payload = {}, dbPath = null, env =
     }
   }
 
-  // Intent-based quick actions & deterministic fallback if Ollama did not answer
+  // Auto-detect if visitor is asking a structured walkthrough vs casual human chat
+  const wantsStepsGuide = /\b(step|steps|how does|how do i|pricing|price|plan|package|feature|facility|facilities|explain all|recruit|apply|exam|interview)\b/.test(lower);
+
+  // Intent-based quick actions & structured fallback/step-cards when relevant
   if (/\b(job|career|hire|hiring|apply|intern|interview|exam|recruit|join team|work with)\b/.test(lower)) {
+    const careerSteps = [
+      { step: 'Step 1', title: 'Complete Employee Registration', summary: 'Verify email via OTP and upload your profile photo, PDF resume, GitHub & portfolio links.' },
+      { step: 'Step 2', title: 'Admin Application Review', summary: 'Sole Founder & Lead Architect reviews your credentials against active engineering requirements.' },
+      { step: 'Step 3', title: 'Online Timed Mock Examination', summary: 'Shortlisted applicants unlock randomized MCQ, aptitude & programming screening exams.' },
+      { step: 'Step 4', title: 'Founder Briefing & Live WebRTC Interview', summary: 'Watch the Founder introduction video, join the live peer-to-peer video interview, and receive your official EMP ID upon selection.' }
+    ];
     if (!replyText) {
       detectedIntent = 'CAREERS_AND_RECRUITMENT';
       replyText = `KARVAN operates an automated 4-step Hiring, Examination & Live WebRTC Interview system (${openRoles} open role${openRoles === 1 ? '' : 's'} right now). Here is how it works step by step:`;
-      steps = [
-        { step: 'Step 1', title: 'Complete Employee Registration', summary: 'Verify email via OTP and upload your profile photo, PDF resume, GitHub & portfolio links.' },
-        { step: 'Step 2', title: 'Admin Application Review', summary: 'Sole Founder & Lead Architect reviews your credentials against active engineering requirements.' },
-        { step: 'Step 3', title: 'Online Timed Mock Examination', summary: 'Shortlisted applicants unlock randomized MCQ, aptitude & programming screening exams.' },
-        { step: 'Step 4', title: 'Founder Briefing & Live WebRTC Interview', summary: 'Watch the Founder introduction video, join the live peer-to-peer video interview, and receive your official EMP ID upon selection.' }
-      ];
+      steps = careerSteps;
+    } else if (wantsStepsGuide && (!steps || steps.length === 0)) {
+      steps = careerSteps;
     }
     quickActions = [
       { label: 'Apply for Careers', page: 'employee-apply' },
@@ -334,13 +340,16 @@ export async function handlePublicAiConcierge(payload = {}, dbPath = null, env =
       { label: 'Open Vacancies', page: 'careers' }
     ];
   } else if (/\b(price|cost|budget|inr|usd|plan|package|pay|upi|milestone|advance|how much)\b/.test(lower)) {
+    const pricingGuideSteps = [
+      ...(pkgSteps.length ? pkgSteps : [{ step: 'Custom Quote', title: 'Tailored Milestone Architecture', summary: 'Sized to your exact pages, backend APIs, and AI modules.' }]),
+      { step: 'Payment Flow', title: 'Verified Safe Milestone Model', summary: 'Begin with a ₹1 Entry Project Chat or ₹100 Architectural Consultancy, then pay agreed build milestones via UPI QR or gateway with full invoice receipts.' }
+    ];
     if (!replyText) {
       detectedIntent = 'PRICING_AND_PAYMENT';
       replyText = `Every KARVAN package includes 100% source code ownership with zero monthly platform lock-in. Follow these transparent pricing & payment steps:`;
-      steps = [
-        ...(pkgSteps.length ? pkgSteps : [{ step: 'Custom Quote', title: 'Tailored Milestone Architecture', summary: 'Sized to your exact pages, backend APIs, and AI modules.' }]),
-        { step: 'Payment Flow', title: 'Verified Safe Milestone Model', summary: 'Begin with a ₹1 Entry Project Chat or ₹100 Architectural Consultancy, then pay agreed build milestones via UPI QR or gateway with full invoice receipts.' }
-      ];
+      steps = pricingGuideSteps;
+    } else if (wantsStepsGuide && (!steps || steps.length === 0)) {
+      steps = pricingGuideSteps;
     }
     quickActions = [
       { label: 'Compare All Pricing', page: 'pricing' },
@@ -348,15 +357,18 @@ export async function handlePublicAiConcierge(payload = {}, dbPath = null, env =
       { label: 'Client Portal', page: 'dashboard' }
     ];
   } else if (/\b(ai|ml|machine learning|automation|automate|chatbot|voice|agent|studio|built|build|apps|feature|concept|facility|facilities|about|what do you)\b/.test(lower)) {
+    const platformSteps = [
+      { step: 'Step 1', title: 'Custom Websites & Software Platforms', summary: `We architect ${svcSummary} with 3–14 day delivery and 100% Git repository ownership.` },
+      { step: 'Step 2', title: 'Autonomous AI & Machine Learning Systems', summary: 'Custom Multi-LLM chat workspaces, 24/7 AI Concierges, Voice Calling Agents, automated ML lead scoring, and business analytics.' },
+      { step: 'Step 3', title: 'Client Portal & Live Project Facilities', summary: 'Private dashboard with 16-stage real-time tracking, passcode-protected staging previews, digital agreements, PDF invoices & UPI forensic verification.' },
+      { step: 'Step 4', title: 'Launch, Maintenance & Scale', summary: 'Zero vendor lock-in, sub-second global CDN/cloud hosting on Vercel & GitHub, and optional post-launch SLA care.' }
+    ];
     if (!replyText) {
       detectedIntent = 'FULL_PLATFORM_AND_AI_FACILITIES';
       replyText = `Welcome to KARVAN Technologies, founded by Sole Founder & Lead Architect Karthik C. While Karthik is assisting clients, here is a clear step-by-step walkthrough of what we build and the facilities you receive:`;
-      steps = [
-        { step: 'Step 1', title: 'Custom Websites & Software Platforms', summary: `We architect ${svcSummary} with 3–14 day delivery and 100% Git repository ownership.` },
-        { step: 'Step 2', title: 'Autonomous AI & Machine Learning Systems', summary: 'Custom Multi-LLM chat workspaces, 24/7 AI Concierges, Voice Calling Agents, automated ML lead scoring, and business analytics.' },
-        { step: 'Step 3', title: 'Client Portal & Live Project Facilities', summary: 'Private dashboard with 16-stage real-time tracking, passcode-protected staging previews, digital agreements, PDF invoices & UPI forensic verification.' },
-        { step: 'Step 4', title: 'Launch, Maintenance & Scale', summary: 'Zero vendor lock-in, sub-second global CDN/cloud hosting on Vercel & GitHub, and optional post-launch SLA care.' }
-      ];
+      steps = platformSteps;
+    } else if (wantsStepsGuide && (!steps || steps.length === 0)) {
+      steps = platformSteps;
     }
     quickActions = [
       { label: 'Open AI Studio', page: 'ai-studio' },

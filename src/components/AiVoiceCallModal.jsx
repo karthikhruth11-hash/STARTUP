@@ -348,7 +348,9 @@ export default function AiVoiceCallModal({
       return;
     }
 
-    // Query live Ollama Human Customer Support AI with conversation history
+    // Query live Ollama Human Customer Support AI with 14s timeout & local fallback
+    const controller = new AbortController();
+    const voiceTimer = setTimeout(() => controller.abort(), 14000);
     try {
       const history = transcripts
         .slice(-6)
@@ -360,6 +362,7 @@ export default function AiVoiceCallModal({
 
       const res = await apiRequest('/api/public/ai-concierge', {
         method: 'POST',
+        signal: controller.signal,
         body: JSON.stringify({
           message: cleanText,
           history,
@@ -378,7 +381,9 @@ export default function AiVoiceCallModal({
         return;
       }
     } catch {
-      // Fall back to deterministic multilingual voice response if backend unavailable
+      // Fall back cleanly to multilingual voice script if backend unavailable or timed out
+    } finally {
+      clearTimeout(voiceTimer);
     }
 
     speakAgentText(localResult.response, currentLang, localResult.intent);

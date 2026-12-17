@@ -150,12 +150,13 @@ export async function generateHumanOllamaReply({
   services = [],
   openRoles = 0,
   config,
-  timeoutMs = 35000
+  timeoutMs = null
 }) {
   if (!config?.enabled || !config?.baseUrl) {
     return { ok: false, reason: 'ollama_disabled' };
   }
 
+  const effectiveTimeout = timeoutMs ?? (process.env.VERCEL ? 8000 : 16000);
   const pkgCompact = (packages || [])
     .slice(0, 4)
     .map((p) => `${p.name} ₹${Number(p.price_inr || 0).toLocaleString('en-IN')}`)
@@ -168,22 +169,21 @@ export async function generateHumanOllamaReply({
 
   const isSupportChannel = channel === 'customer_support' || channel === 'support_ticket';
   const rolePersona = isSupportChannel
-    ? `You are ${BUSINESS_CONFIG.brandName}'s warm, empathetic Senior Customer Support Engineer representing Sole Founder ${BUSINESS_CONFIG.founderName}. Listen carefully to the customer's issue, reassure them calmly, and give concrete actionable help immediately (such as asking for their 12-digit UTR / Order / Ticket ID or reminding them they can reach Karthik on WhatsApp +${BUSINESS_CONFIG.whatsappNumber}; never say "give me a moment to check"). Reply in 2-4 natural human sentences with zero ** markdown.`
-    : `You are ${BUSINESS_CONFIG.brandName}'s warm, natural human AI Architect assisting Sole Founder ${BUSINESS_CONFIG.founderName}. Chat like a real friendly engineer texting one-on-one (2-4 crisp natural sentences, zero robotic lists, no ** markdown).`;
+    ? `You are ${BUSINESS_CONFIG.brandName}'s warm, empathetic Senior Customer Support Engineer representing Sole Founder ${BUSINESS_CONFIG.founderName}. Listen carefully, reassure the customer, and give an immediate helpful next step (like asking for their 12-digit UTR / Order / Ticket ID or noting they can message Karthik directly on WhatsApp +${BUSINESS_CONFIG.whatsappNumber}; never say "give me a moment to look into it"). Keep your reply concise (2-4 natural human sentences, plain text only, ZERO markdown ** asterisks).`
+    : `You are ${BUSINESS_CONFIG.brandName}'s warm, natural human AI Architect assisting Sole Founder ${BUSINESS_CONFIG.founderName}. Chat like a friendly human engineer texting one-on-one (2-4 crisp plain sentences, ZERO markdown ** asterisks, NO robotic brochures).`;
 
-  const langHint = language === 'te' ? 'Respond in natural conversational Telugu (or clear English-Telugu mix if easier).'
-    : language === 'hi' ? 'Respond in natural conversational Hindi.'
-    : language === 'ta' ? 'Respond in natural conversational Tamil.' : '';
+  const langHint = language === 'te' ? 'Respond naturally in Telugu.'
+    : language === 'hi' ? 'Respond naturally in Hindi.'
+    : language === 'ta' ? 'Respond naturally in Tamil.' : '';
 
   const systemPrompt = [
     rolePersona,
     langHint,
-    `Facts: Sole Founder Karthik C. (zero outsourcing), WhatsApp +${BUSINESS_CONFIG.whatsappNumber}, Email ${BUSINESS_CONFIG.contactEmail}, INR ₹ primary currency ("10k" = ₹10,000), ₹1 project chat / ₹100 consultancy entry, UPI milestone pay, 100% source code ownership, 3-14 day delivery, ${openRoles} open job roles (exam + live video interview).`,
-    pkgCompact ? `Packages: ${pkgCompact}.` : '',
+    `Verified facts: Sole Founder Karthik C. (zero outsourcing), WhatsApp +${BUSINESS_CONFIG.whatsappNumber}, INR ₹ currency ("10k" = ₹10,000), ₹1 chat entry / ₹100 consultancy, UPI milestones, 100% source code ownership, 3-14d delivery, ${openRoles} open roles.`,
+    pkgCompact ? `Exact packages (never invent prices): ${pkgCompact}.` : '',
     svcCompact ? `Services: ${svcCompact}.` : '',
-    ml ? `Hint: ${ml.predictedDomain} (${ml.recommendedPackage}).` : '',
-    customerName && customerName !== 'Website Visitor' ? `Visitor: ${customerName}.` : '',
-    `Reply ONLY as JSON: {"reply":"human response text","steps":[{"step":"Step 1","title":"Title","summary":"1 short line"}],"intent":"CASUAL_CONVERSATION|CUSTOMER_SUPPORT|PROJECT_SCOPING|PRICING_AND_PAYMENT|CAREERS_AND_RECRUITMENT|FULL_PLATFORM_AND_AI_FACILITIES"}. Set "steps":[] for casual chat or normal support replies; use 2-4 steps ONLY if troubleshooting steps or a roadmap/pricing breakdown genuinely help.`
+    ml ? `Context: ${ml.predictedDomain}.` : '',
+    customerName && customerName !== 'Website Visitor' ? `Customer: ${customerName}.` : ''
   ].filter(Boolean).join('\n');
 
   const safeHistory = Array.isArray(history)
@@ -192,19 +192,19 @@ export async function generateHumanOllamaReply({
         .filter((m) => m && typeof m.content === 'string' && m.content.trim())
         .map((m) => ({
           role: m.role === 'assistant' ? 'assistant' : 'user',
-          content: cleanHumanText(m.content).slice(0, 300)
+          content: cleanHumanText(m.content).slice(0, 260)
         }))
     : [];
 
   const messages = [
     { role: 'system', content: systemPrompt },
     ...safeHistory,
-    { role: 'user', content: String(message || '').slice(0, 800) }
+    { role: 'user', content: String(message || '').slice(0, 700) }
   ];
 
   const t0 = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), effectiveTimeout);
 
   try {
     const resp = await fetch(`${config.baseUrl}/api/chat`, {
@@ -215,11 +215,10 @@ export async function generateHumanOllamaReply({
         model: config.model,
         stream: false,
         keep_alive: '15m',
-        format: 'json',
         options: {
-          temperature: 0.72,
+          temperature: 0.7,
           top_p: 0.9,
-          num_predict: 240
+          num_predict: 165
         },
         messages
       })
@@ -232,43 +231,21 @@ export async function generateHumanOllamaReply({
 
     const data = await resp.json().catch(() => null);
     const rawContent = data?.message?.content || data?.response || '';
-    const parsed = safeParseModelJson(rawContent);
+    const parsed = rawContent.trim().startsWith('{') ? safeParseModelJson(rawContent) : null;
+    const replyText = cleanHumanText(parsed?.reply || rawContent);
 
-    if (parsed && typeof parsed.reply === 'string' && parsed.reply.trim()) {
-      const steps = Array.isArray(parsed.steps)
-        ? parsed.steps
-            .slice(0, 4)
-            .filter((s) => s && (s.title || s.summary))
-            .map((s, idx) => ({
-              step: String(s.step || `Step ${idx + 1}`).slice(0, 24),
-              title: cleanHumanText(s.title || `Step ${idx + 1}`).slice(0, 90),
-              summary: cleanHumanText(s.summary || '').slice(0, 240)
-            }))
-        : [];
-
+    if (replyText) {
       return {
         ok: true,
-        reply: cleanHumanText(parsed.reply),
-        steps,
-        detectedIntent: String(parsed.intent || 'CONVERSATIONAL_AI').slice(0, 60),
+        reply: replyText,
+        steps: Array.isArray(parsed?.steps) ? parsed.steps.slice(0, 4) : [],
+        detectedIntent: parsed?.intent || (isSupportChannel ? 'CUSTOMER_SUPPORT' : 'CONVERSATIONAL_AI'),
         model: data?.model || config.model,
         latencyMs
       };
     }
 
-    const plainFallback = cleanHumanText(rawContent);
-    if (plainFallback && !plainFallback.startsWith('{')) {
-      return {
-        ok: true,
-        reply: plainFallback,
-        steps: [],
-        detectedIntent: 'CONVERSATIONAL_AI',
-        model: data?.model || config.model,
-        latencyMs
-      };
-    }
-
-    return { ok: false, latencyMs, reason: 'unparseable_ollama_output' };
+    return { ok: false, latencyMs, reason: 'empty_ollama_output' };
   } catch (err) {
     return {
       ok: false,

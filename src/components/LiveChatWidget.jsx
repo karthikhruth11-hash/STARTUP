@@ -117,9 +117,40 @@ export default function LiveChatWidget() {
   // Unread badge count
   const unreadCount = thread?.unreadByCustomer || 0;
 
-  // 24/7 Autonomous AI Concierge Reply powered by Ollama Human-Like LLM + deterministic fallback
+  // Guaranteed instant fallback if backend is unreachable, slow (>16s), or paused
+  const buildLocalSupportFallback = (messageText) => {
+    const q = String(messageText || '').toLowerCase();
+    if (/\b(upi|pay|payment|pending|refund|ticket|support|help|issue|problem|error|bug|delay)\b/.test(q)) {
+      return {
+        reply: `I hear you and want to help get this resolved quickly. Here is how to get immediate support from Sole Founder Karthik C.:`,
+        steps: [
+          { step: 'Step 1', title: 'Share Your UTR / Ticket ID', summary: 'Send your 12-digit UPI UTR number or Ticket/Order ID right here or in Client Dashboard -> Support.' },
+          { step: 'Step 2', title: 'Direct Founder WhatsApp Escalation', summary: `Message Karthik directly on WhatsApp (+${BUSINESS_CONFIG.whatsappNumber}) with your payment screenshot for rapid manual verification.` }
+        ],
+        actions: [
+          { label: 'Open Client Support', page: 'dashboard' },
+          { label: 'View Pricing', page: 'pricing' }
+        ]
+      };
+    }
+    return {
+      reply: `Thanks for reaching out${guestName ? `, ${guestName}` : ''}! While our live AI queue is busy right now, here is how we can help immediately:`,
+      steps: [
+        { step: 'Step 1', title: 'Websites, Apps & AI Builds (3–14 Days)', summary: '100% client source code ownership starting from ₹1 consultation chat and verified UPI milestones.' },
+        { step: 'Step 2', title: 'Direct Engineering Support', summary: `Tap Start a Project or message Sole Founder Karthik C. on WhatsApp (+${BUSINESS_CONFIG.whatsappNumber}).` }
+      ],
+      actions: [
+        { label: 'Explore Services', page: 'services' },
+        { label: 'Start a Project', action: 'start_project' }
+      ]
+    };
+  };
+
+  // 24/7 Autonomous AI Concierge Reply powered by Ollama Human-Like LLM + guaranteed fallback
   const triggerAiConciergeReply = async (messageText) => {
     setAiThinking(true);
+    const controller = new AbortController();
+    const clientTimer = setTimeout(() => controller.abort(), 18000);
     try {
       const latestThread = getChatThread(threadId);
       const history = (latestThread?.messages || [])
@@ -130,11 +161,15 @@ export default function LiveChatWidget() {
           content: m.text
         }));
 
+      const isSupportQuery = /\b(support|help|ticket|issue|problem|error|bug|pending|payment|upi|refund|status)\b/.test(String(messageText || '').toLowerCase());
+
       const res = await apiRequest('/api/public/ai-concierge', {
         method: 'POST',
+        signal: controller.signal,
         body: JSON.stringify({
           message: messageText,
           history,
+          channel: isSupportQuery ? 'customer_support' : 'concierge',
           threadId,
           customerName: guestName || currentUser?.name || 'Website Visitor',
           customerEmail: guestEmail || currentUser?.email || '',
@@ -146,7 +181,7 @@ export default function LiveChatWidget() {
         sendChatMessage({
           threadId,
           sender: 'admin',
-          senderName: 'KARVAN AI Architect (24/7 Concierge)',
+          senderName: isSupportQuery ? 'KARVAN Support Engineer (24/7 AI)' : 'KARVAN AI Architect (24/7 Concierge)',
           text: res.reply,
           steps: Array.isArray(res.steps) && res.steps.length > 0 ? res.steps : null,
           actions: Array.isArray(res.quickActions) && res.quickActions.length > 0 ? res.quickActions : null,
@@ -155,10 +190,37 @@ export default function LiveChatWidget() {
         if (Array.isArray(res.quickActions)) setAiActions(res.quickActions);
         if (soundEnabled) playChatNotificationSound();
         setThread(getChatThread(threadId));
+        return;
       }
+
+      // If AI Concierge was paused or returned empty, never leave the user with zero response
+      const fb = buildLocalSupportFallback(messageText);
+      sendChatMessage({
+        threadId,
+        sender: 'admin',
+        senderName: 'KARVAN Support & Concierge Desk',
+        text: fb.reply,
+        steps: fb.steps,
+        actions: fb.actions,
+        type: 'text'
+      });
+      setAiActions(fb.actions);
+      setThread(getChatThread(threadId));
     } catch {
-      // Never break user message flow if backend temporarily offline
+      const fb = buildLocalSupportFallback(messageText);
+      sendChatMessage({
+        threadId,
+        sender: 'admin',
+        senderName: 'KARVAN Support & Concierge Desk',
+        text: fb.reply,
+        steps: fb.steps,
+        actions: fb.actions,
+        type: 'text'
+      });
+      setAiActions(fb.actions);
+      setThread(getChatThread(threadId));
     } finally {
+      clearTimeout(clientTimer);
       setAiThinking(false);
     }
   };
@@ -869,8 +931,20 @@ export default function LiveChatWidget() {
             {/* Quick Inquiry Suggestions + AI Smart Actions */}
             <div style={{ marginTop: '0.5rem', marginBottom: '0.5rem' }}>
               {aiThinking && (
-                <div style={{ fontSize: '0.75rem', color: '#EAD18A', fontWeight: 700, marginBottom: '0.45rem' }}>
-                  ✨ KARVAN AI Architect is preparing your tailored platform answer...
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  fontSize: '0.76rem',
+                  color: '#7A5612',
+                  backgroundColor: '#F8F2E4',
+                  border: '1px solid rgba(200, 162, 74, 0.48)',
+                  padding: '0.42rem 0.78rem',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                  marginBottom: '0.55rem'
+                }}>
+                  <span>● KARVAN AI Support is replying...</span>
                 </div>
               )}
               {aiActions.length > 0 && (
