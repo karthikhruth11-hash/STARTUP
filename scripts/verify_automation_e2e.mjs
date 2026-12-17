@@ -79,10 +79,10 @@ async function run() {
     assert.equal(pulse.data.ok, true);
     assert.equal(pulse.data.activeRulesCount, 7);
 
-    // 2. 24/7 AI Concierge explains platform, AI features, pricing & careers
+    // 2. 24/7 AI Concierge explains platform, AI features, pricing & careers (deterministic fallback contract)
     const c1 = await reqJson(baseUrl, '/api/public/ai-concierge', {
       method: 'POST',
-      body: { message: 'Explain your AI features, mobile apps and website pricing', threadId: 'thr_1', customerName: 'Rohan', customerEmail: 'rohan@example.com' }
+      body: { message: 'Explain your AI features, mobile apps and website pricing', threadId: 'thr_1', customerName: 'Rohan', customerEmail: 'rohan@example.com', skipLlm: true }
     });
     assert.equal(c1.status, 200);
     assert.equal(c1.data.responded, true);
@@ -94,7 +94,7 @@ async function run() {
 
     const c2 = await reqJson(baseUrl, '/api/public/ai-concierge', {
       method: 'POST',
-      body: { message: 'How can I apply for software jobs and attend interview?', threadId: 'thr_2' }
+      body: { message: 'How can I apply for software jobs and attend interview?', threadId: 'thr_2', skipLlm: true }
     });
     assert.equal(c2.status, 200);
     assert.equal(c2.data.detectedIntent, 'CAREERS_AND_RECRUITMENT');
@@ -131,10 +131,20 @@ async function run() {
     const toggleRes = await reqJson(baseUrl, '/api/admin/automation/toggle', {
       method: 'POST',
       cookie: adminCookie,
-      body: { founderAvailability: 'ALWAYS_AI_CO_PILOT', ruleId: 'AUTO_DB_HEALTH_OPTIMIZER', intervalSeconds: 120 }
+      body: {
+        founderAvailability: 'ALWAYS_AI_CO_PILOT',
+        ruleId: 'AUTO_DB_HEALTH_OPTIMIZER',
+        intervalSeconds: 120,
+        ollamaBaseUrl: 'http://localhost:11434',
+        ollamaModel: 'qwen2.5:3b',
+        ollamaApiKey: 'test_ollama_secret_key_9876'
+      }
     });
     assert.equal(toggleRes.status, 200);
     assert.equal(toggleRes.data.settings.founder_availability, 'ALWAYS_AI_CO_PILOT');
+    assert.equal(toggleRes.data.ollama.hasApiKey, true);
+    assert.equal(toggleRes.data.ollama.maskedApiKey.endsWith('9876'), true);
+    assert.equal(JSON.stringify(toggleRes.data).includes('test_ollama_secret_key_9876'), false, 'Raw Ollama API key must never be serialized to Admin API responses');
 
     const sweepRes = await reqJson(baseUrl, '/api/admin/automation/tick', {
       method: 'POST',
@@ -144,7 +154,7 @@ async function run() {
     assert.equal(sweepRes.status, 200);
     assert.equal(sweepRes.data.tickResult.executedCount, 7);
 
-    console.log('\nALL 5 AI/ML AUTOMATION & 24/7 CONCIERGE E2E TESTS PASSED CLEANLY!');
+    console.log('\nALL 6 AI/ML, OLLAMA VAULT & 24/7 CONCIERGE E2E TESTS PASSED CLEANLY!');
   } finally {
     server.closeAllConnections?.();
     await new Promise((r) => server.close(r));

@@ -10,7 +10,10 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
-  Zap
+  Zap,
+  Cpu,
+  KeyRound,
+  PlugZap
 } from 'lucide-react';
 import { apiRequest } from '../../utils/apiClient';
 
@@ -22,6 +25,10 @@ export default function AdminAutomationHub() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [tickCountdown, setTickCountdown] = useState(10);
+  const [ollamaUrl, setOllamaUrl] = useState('http://localhost:11434');
+  const [ollamaModel, setOllamaModel] = useState('qwen2.5:3b');
+  const [ollamaApiKeyInput, setOllamaApiKeyInput] = useState('');
+  const [ollamaTestResult, setOllamaTestResult] = useState(null);
 
   const loadHub = useCallback(async () => {
     try {
@@ -31,6 +38,10 @@ export default function AdminAutomationHub() {
       ]);
       setHub(hubRes);
       setPulse(pulseRes);
+      if (hubRes?.ollama) {
+        setOllamaUrl(hubRes.ollama.baseUrl || 'http://localhost:11434');
+        setOllamaModel(hubRes.ollama.model || 'qwen2.5:3b');
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -82,6 +93,55 @@ export default function AdminAutomationHub() {
       const res = await apiRequest('/api/admin/automation/tick', { method: 'POST', body: '{}' });
       setHub(res);
       setNotice(`Full Automation Sweep executed ${res.tickResult?.executedCount || 0} AI & ML workflows.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveOllamaConfig = async (e) => {
+    if (e) e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const payload = {
+        ollamaEnabled: true,
+        ollamaBaseUrl: ollamaUrl.trim() || 'http://localhost:11434',
+        ollamaModel: ollamaModel.trim() || 'qwen2.5:3b'
+      };
+      if (ollamaApiKeyInput.trim()) {
+        payload.ollamaApiKey = ollamaApiKeyInput.trim();
+      }
+      const res = await apiRequest('/api/admin/automation/toggle', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      setHub(res);
+      setOllamaApiKeyInput('');
+      setNotice('Ollama Human-Like Chatbot configuration saved cleanly (API key encrypted at rest).');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTestOllamaConnection = async () => {
+    setBusy(true);
+    setError('');
+    setOllamaTestResult(null);
+    try {
+      const res = await apiRequest('/api/admin/automation/ollama-test', {
+        method: 'POST',
+        body: '{}'
+      });
+      setOllamaTestResult(res);
+      if (res.ok) {
+        setNotice(`Connected to Ollama (${res.baseUrl}) in ${res.latencyMs}ms — ${res.installedModels?.length || 0} model(s) detected.`);
+      } else {
+        setError(res.error || 'Could not reach Ollama endpoint.');
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -176,6 +236,129 @@ export default function AdminAutomationHub() {
           </select>
         </div>
       </div>
+
+      {/* Ollama Human-Like AI Concierge Configuration & API Key Vault */}
+      <form onSubmit={handleSaveOllamaConfig} className="bg-white border border-amber-300/70 rounded-2xl p-6 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-amber-600" /> Ollama Human-Like Chatbot Engine (`http://localhost:11434` / Cloud API)
+            </h3>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Powers natural multi-turn human conversation inside your AI Concierge. API keys are encrypted with AES-256-GCM on the backend and never exposed to browsers.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleUpdateSettings({ ollamaEnabled: !(hub?.ollama?.enabled ?? true) })}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold ${
+                (hub?.ollama?.enabled ?? true) ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-700'
+              }`}
+            >
+              {(hub?.ollama?.enabled ?? true) ? 'OLLAMA ACTIVE' : 'OLLAMA PAUSED'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleTestOllamaConnection}
+              className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+            >
+              <PlugZap className="w-3.5 h-3.5 text-amber-300" /> Test Connection
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <label className="block space-y-1 text-xs">
+            <span className="font-bold text-slate-700">Ollama Host / Cloud URL</span>
+            <input
+              type="text"
+              value={ollamaUrl}
+              onChange={(e) => setOllamaUrl(e.target.value)}
+              placeholder="http://localhost:11434 or https://ollama.com"
+              className="w-full px-3 py-2 rounded-xl border border-amber-300/80 bg-amber-50/20 text-slate-900 font-mono text-xs"
+            />
+          </label>
+
+          <label className="block space-y-1 text-xs">
+            <span className="font-bold text-slate-700">Model Name</span>
+            <input
+              type="text"
+              value={ollamaModel}
+              onChange={(e) => setOllamaModel(e.target.value)}
+              placeholder="qwen2.5:3b"
+              className="w-full px-3 py-2 rounded-xl border border-amber-300/80 bg-amber-50/20 text-slate-900 font-mono text-xs"
+            />
+          </label>
+
+          <label className="block space-y-1 text-xs">
+            <span className="font-bold text-slate-700 inline-flex items-center gap-1">
+              <KeyRound className="w-3.5 h-3.5 text-amber-700" /> Ollama API Key {hub?.ollama?.hasApiKey ? `(Saved: ${hub.ollama.maskedApiKey})` : '(Optional for localhost)'}
+            </span>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                value={ollamaApiKeyInput}
+                onChange={(e) => setOllamaApiKeyInput(e.target.value)}
+                placeholder={hub?.ollama?.hasApiKey ? 'Enter new key to replace saved key' : 'Paste Ollama API key'}
+                className="flex-1 px-3 py-2 rounded-xl border border-amber-300/80 bg-amber-50/20 text-slate-900 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0"
+              >
+                Save
+              </button>
+            </div>
+          </label>
+        </div>
+
+        {hub?.ollama?.hasApiKey && (
+          <div className="flex items-center justify-between text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+            <span>Active key source: <strong>{hub.ollama.keySource}</strong> ({hub.ollama.maskedApiKey})</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleUpdateSettings({ clearOllamaApiKey: true })}
+              className="text-rose-700 font-bold hover:underline"
+            >
+              Remove Saved Key
+            </button>
+          </div>
+        )}
+
+        {ollamaTestResult && (
+          <div className={`p-3 rounded-xl border text-xs ${ollamaTestResult.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
+            {ollamaTestResult.ok ? (
+              <div className="space-y-1.5">
+                <div className="font-bold">
+                  Ollama Online ({ollamaTestResult.baseUrl}) • {ollamaTestResult.latencyMs}ms
+                </div>
+                {Array.isArray(ollamaTestResult.installedModels) && ollamaTestResult.installedModels.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold">Available models (click to select):</span>
+                    {ollamaTestResult.installedModels.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setOllamaModel(m)}
+                        className="px-2 py-0.5 rounded-md bg-white border border-emerald-300 font-mono text-[11px] hover:bg-emerald-100"
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div>Connection check failed: {ollamaTestResult.error}</div>
+            )}
+          </div>
+        )}
+      </form>
 
       {/* 7 Autonomous Rules Grid */}
       <div className="bg-white border border-amber-200 rounded-2xl p-6 shadow-sm space-y-4">

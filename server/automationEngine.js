@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
-import { getAuthorizedAdminEmail, getDb, isAuthorizedAdminSession, logAudit } from './db.js';
+import { getDb, isAuthorizedAdminSession, logAudit } from './db.js';
 import { deliverRawEmail } from './otpEngine.js';
 import { BUSINESS_CONFIG } from '../src/config/businessConfig.js';
+import { encryptSensitiveText } from './cryptoUtils.js';
+import {
+  generateHumanOllamaReply,
+  normalizeOllamaBaseUrl,
+  resolveOllamaConfig,
+  testOllamaConnection
+} from './ollamaClient.js';
 
 const uid = (p) => `${p}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
@@ -132,6 +139,23 @@ export function ensureAutomationSchema(dbPath = null) {
     VALUES ('GLOBAL', 'AUTO_WHEN_OFFLINE', 1, 15, 1, 'SYSTEM', ?)
   `).run(now);
 
+  // Idempotent Ollama configuration column migrations
+  try {
+    const cols = db.prepare(`PRAGMA table_info(automation_settings)`).all().map((c) => c.name);
+    if (!cols.includes('ollama_enabled')) {
+      db.exec(`ALTER TABLE automation_settings ADD COLUMN ollama_enabled INTEGER NOT NULL DEFAULT 1;`);
+    }
+    if (!cols.includes('ollama_base_url')) {
+      db.exec(`ALTER TABLE automation_settings ADD COLUMN ollama_base_url TEXT NOT NULL DEFAULT 'http://localhost:11434';`);
+    }
+    if (!cols.includes('ollama_model')) {
+      db.exec(`ALTER TABLE automation_settings ADD COLUMN ollama_model TEXT NOT NULL DEFAULT 'qwen2.5:3b';`);
+    }
+    if (!cols.includes('ollama_api_key_enc')) {
+      db.exec(`ALTER TABLE automation_settings ADD COLUMN ollama_api_key_enc TEXT NOT NULL DEFAULT '';`);
+    }
+  } catch { /* ignore migration errors */ }
+
   const stmt = db.prepare(`
     INSERT OR IGNORE INTO automation_rules (id, name, category, enabled, interval_seconds, description)
     VALUES (?, ?, ?, 1, ?, ?)
@@ -190,10 +214,10 @@ export function scoreTextWithMl({ text = '', email = '', phone = '', company = '
 }
 
 /**
- * 24/7 Autonomous AI Concierge that answers customers whenever Founder is away
- * and explains KARVAN's entire website, facilities, apps, AI tools, pricing & onboarding.
+ * 24/7 Autonomous AI Concierge powered by Ollama LLM (human conversational mode)
+ * with intelligent deterministic fallback & real-time ML lead scoring.
  */
-export function handlePublicAiConcierge(payload = {}, dbPath = null) {
+export async function handlePublicAiConcierge(payload = {}, dbPath = null, env = process.env) {
   const db = ensureAutomationSchema(dbPath);
   const startMs = Date.now();
   const rawMsg = String(payload.message || '').trim();
@@ -201,7 +225,6 @@ export function handlePublicAiConcierge(payload = {}, dbPath = null) {
     return { ok: false, status: 400, error: 'Please enter a message for KARVAN AI Architect.' };
   }
 
-  const settings = db.prepare(`SELECT * FROM automation_settings WHERE id = 'GLOBAL'`).get();
   const rule = db.prepare(`SELECT * FROM automation_rules WHERE id = 'AUTO_AI_CONCIERGE_RESPONDER'`).get();
   if (rule && !rule.enabled && !payload.forceRespond) {
     return { ok: true, responded: false, reason: 'AI Concierge paused by Administrator.' };
@@ -238,48 +261,108 @@ export function handlePublicAiConcierge(payload = {}, dbPath = null) {
     { label: 'Start a Project', action: 'start_project' }
   ];
 
+  // Build recent thread context so Ollama interacts seamlessly like a real human conversation
+  const dbHistory = [];
+  if (payload.threadId) {
+    try {
+      const priorRows = db.prepare(`
+        SELECT user_message, ai_reply
+        FROM ai_concierge_conversations
+        WHERE thread_id = ?
+        ORDER BY created_at DESC
+        LIMIT 4
+      `).all(String(payload.threadId));
+      for (const r of priorRows.reverse()) {
+        if (r.user_message) dbHistory.push({ role: 'user', content: r.user_message });
+        if (r.ai_reply) dbHistory.push({ role: 'assistant', content: r.ai_reply });
+      }
+    } catch { /* ignore */ }
+  }
+  const mergedHistory = Array.isArray(payload.history) && payload.history.length > 0 ? payload.history : dbHistory;
+
+  const ollamaCfg = resolveOllamaConfig(db, env, dbPath);
+  let llmEngine = { provider: 'deterministic-fallback', mode: 'rule-fallback', model: ollamaCfg.model, reason: 'skipped' };
+
+  if (!payload.skipLlm && ollamaCfg.enabled) {
+    const ollamaRes = await generateHumanOllamaReply({
+      message: rawMsg,
+      history: mergedHistory,
+      customerName: payload.customerName,
+      ml,
+      packages,
+      services,
+      openRoles,
+      config: ollamaCfg
+    });
+    if (ollamaRes?.ok && ollamaRes.reply) {
+      replyText = ollamaRes.reply;
+      steps = ollamaRes.steps || [];
+      detectedIntent = ollamaRes.detectedIntent || 'CONVERSATIONAL_AI';
+      llmEngine = {
+        provider: 'ollama',
+        mode: 'human-ollama-live',
+        model: ollamaRes.model || ollamaCfg.model,
+        latencyMs: ollamaRes.latencyMs
+      };
+    } else {
+      llmEngine = {
+        provider: 'deterministic-fallback',
+        mode: 'rule-fallback',
+        model: ollamaCfg.model,
+        reason: ollamaRes?.reason || 'ollama_unavailable'
+      };
+    }
+  }
+
+  // Intent-based quick actions & deterministic fallback if Ollama did not answer
   if (/\b(job|career|hire|hiring|apply|intern|interview|exam|recruit|join team|work with)\b/.test(lower)) {
-    detectedIntent = 'CAREERS_AND_RECRUITMENT';
-    replyText = `KARVAN operates an automated 4-step Hiring, Examination & Live WebRTC Interview system (${openRoles} open role${openRoles === 1 ? '' : 's'} right now). Here is how it works step by step:`;
-    steps = [
-      { step: 'Step 1', title: 'Complete Employee Registration', summary: 'Verify email via OTP and upload your profile photo, PDF resume, GitHub & portfolio links.' },
-      { step: 'Step 2', title: 'Admin Application Review', summary: 'HR & Lead Architect review your credentials against active engineering requirements.' },
-      { step: 'Step 3', title: 'Online Timed Mock Examination', summary: 'Shortlisted applicants unlock randomized MCQ, aptitude & programming screening exams.' },
-      { step: 'Step 4', title: 'Founder Briefing & Live WebRTC Interview', summary: 'Watch the Founder introduction video, join the live peer-to-peer video interview, and receive your official EMP ID upon selection.' }
-    ];
+    if (!replyText) {
+      detectedIntent = 'CAREERS_AND_RECRUITMENT';
+      replyText = `KARVAN operates an automated 4-step Hiring, Examination & Live WebRTC Interview system (${openRoles} open role${openRoles === 1 ? '' : 's'} right now). Here is how it works step by step:`;
+      steps = [
+        { step: 'Step 1', title: 'Complete Employee Registration', summary: 'Verify email via OTP and upload your profile photo, PDF resume, GitHub & portfolio links.' },
+        { step: 'Step 2', title: 'Admin Application Review', summary: 'Sole Founder & Lead Architect reviews your credentials against active engineering requirements.' },
+        { step: 'Step 3', title: 'Online Timed Mock Examination', summary: 'Shortlisted applicants unlock randomized MCQ, aptitude & programming screening exams.' },
+        { step: 'Step 4', title: 'Founder Briefing & Live WebRTC Interview', summary: 'Watch the Founder introduction video, join the live peer-to-peer video interview, and receive your official EMP ID upon selection.' }
+      ];
+    }
     quickActions = [
       { label: 'Apply for Careers', page: 'employee-apply' },
       { label: 'Candidate Portal', page: 'recruitment-portal' },
       { label: 'Open Vacancies', page: 'careers' }
     ];
   } else if (/\b(price|cost|budget|inr|usd|plan|package|pay|upi|milestone|advance|how much)\b/.test(lower)) {
-    detectedIntent = 'PRICING_AND_PAYMENT';
-    replyText = `Every KARVAN package includes 100% source code ownership with zero monthly platform lock-in. Follow these transparent pricing & payment steps:`;
-    steps = [
-      ...(pkgSteps.length ? pkgSteps : [{ step: 'Custom Quote', title: 'Tailored Milestone Architecture', summary: 'Sized to your exact pages, backend APIs, and AI modules.' }]),
-      { step: 'Payment Flow', title: 'Verified Safe Milestone Model', summary: 'Begin with a ₹1 Entry Project Chat or ₹100 Architectural Consultancy, then pay agreed build milestones via UPI QR or gateway with full invoice receipts.' }
-    ];
+    if (!replyText) {
+      detectedIntent = 'PRICING_AND_PAYMENT';
+      replyText = `Every KARVAN package includes 100% source code ownership with zero monthly platform lock-in. Follow these transparent pricing & payment steps:`;
+      steps = [
+        ...(pkgSteps.length ? pkgSteps : [{ step: 'Custom Quote', title: 'Tailored Milestone Architecture', summary: 'Sized to your exact pages, backend APIs, and AI modules.' }]),
+        { step: 'Payment Flow', title: 'Verified Safe Milestone Model', summary: 'Begin with a ₹1 Entry Project Chat or ₹100 Architectural Consultancy, then pay agreed build milestones via UPI QR or gateway with full invoice receipts.' }
+      ];
+    }
     quickActions = [
       { label: 'Compare All Pricing', page: 'pricing' },
       { label: 'Customize Build', action: 'start_project' },
       { label: 'Client Portal', page: 'dashboard' }
     ];
   } else if (/\b(ai|ml|machine learning|automation|automate|chatbot|voice|agent|studio|built|build|apps|feature|concept|facility|facilities|about|what do you)\b/.test(lower)) {
-    detectedIntent = 'FULL_PLATFORM_AND_AI_FACILITIES';
-    replyText = `Welcome to KARVAN Technologies, founded by Lead Architect Karthik C. While Karthik is assisting clients, here is a clear step-by-step walkthrough of what we build and the facilities you receive:`;
-    steps = [
-      { step: 'Step 1', title: 'Custom Websites & Software Platforms', summary: `We architect ${svcSummary} with 3–14 day delivery and 100% Git repository ownership.` },
-      { step: 'Step 2', title: 'Autonomous AI & Machine Learning Systems', summary: 'Custom Multi-LLM chat workspaces, 24/7 AI Concierges, Voice Calling Agents, automated ML lead scoring, and business analytics.' },
-      { step: 'Step 3', title: 'Client Portal & Live Project Facilities', summary: 'Private dashboard with 16-stage real-time tracking, passcode-protected staging previews, digital agreements, PDF invoices & UPI forensic verification.' },
-      { step: 'Step 4', title: 'Launch, Maintenance & Scale', summary: 'Zero vendor lock-in, sub-second global CDN/cloud hosting on Vercel & GitHub, and optional post-launch SLA care.' }
-    ];
+    if (!replyText) {
+      detectedIntent = 'FULL_PLATFORM_AND_AI_FACILITIES';
+      replyText = `Welcome to KARVAN Technologies, founded by Sole Founder & Lead Architect Karthik C. While Karthik is assisting clients, here is a clear step-by-step walkthrough of what we build and the facilities you receive:`;
+      steps = [
+        { step: 'Step 1', title: 'Custom Websites & Software Platforms', summary: `We architect ${svcSummary} with 3–14 day delivery and 100% Git repository ownership.` },
+        { step: 'Step 2', title: 'Autonomous AI & Machine Learning Systems', summary: 'Custom Multi-LLM chat workspaces, 24/7 AI Concierges, Voice Calling Agents, automated ML lead scoring, and business analytics.' },
+        { step: 'Step 3', title: 'Client Portal & Live Project Facilities', summary: 'Private dashboard with 16-stage real-time tracking, passcode-protected staging previews, digital agreements, PDF invoices & UPI forensic verification.' },
+        { step: 'Step 4', title: 'Launch, Maintenance & Scale', summary: 'Zero vendor lock-in, sub-second global CDN/cloud hosting on Vercel & GitHub, and optional post-launch SLA care.' }
+      ];
+    }
     quickActions = [
       { label: 'Open AI Studio', page: 'ai-studio' },
       { label: 'Explore Portfolio', page: 'explore' },
       { label: 'Start Your Build', action: 'start_project' }
     ];
-  } else {
-    replyText = `Hello${payload.customerName ? ` ${payload.customerName}` : ''}! I am KARVAN AI Architect, assisting you immediately while Lead Architect Karthik C. reviews active engineering builds.`;
+  } else if (!replyText) {
+    replyText = `Hello${payload.customerName ? ` ${payload.customerName}` : ''}! I am KARVAN AI Architect, assisting you immediately while Sole Founder & Lead Architect Karthik C. reviews active engineering builds.`;
     steps = [
       { step: 'Step 1', title: `Recommended Focus: ${ml.predictedDomain}`, summary: `Based on your message, our AI recommends starting with "${ml.recommendedPackage}".` },
       { step: 'Step 2', title: 'Full Code Ownership & Speed', summary: 'We ship bespoke Websites, Mobile/Web Apps, E-Commerce & AI platforms in 3–14 days with zero recurring platform fees.' },
@@ -325,16 +408,16 @@ export function handlePublicAiConcierge(payload = {}, dbPath = null) {
     ml.mlScore,
     ml.estimatedValueInr,
     ml.recommendedPackage,
-    JSON.stringify({ intent: detectedIntent, confidence: ml.mlConfidence }),
+    JSON.stringify({ intent: detectedIntent, confidence: ml.mlConfidence, llm: llmEngine.mode }),
     now,
     now
   );
 
   db.prepare(`UPDATE automation_rules SET run_count = run_count + 1, last_run_at = ?, last_result = ? WHERE id = 'AUTO_AI_CONCIERGE_RESPONDER'`)
-    .run(now, `Replied to ${payload.customerName || 'visitor'} (${detectedIntent}, conf ${ml.mlConfidence})`);
+    .run(now, `Replied to ${payload.customerName || 'visitor'} (${detectedIntent}, ${llmEngine.mode})`);
 
   db.prepare(`INSERT INTO automation_runs (id, rule_id, trigger_source, status, items_processed, summary, duration_ms, created_at) VALUES (?, 'AUTO_AI_CONCIERGE_RESPONDER', 'CUSTOMER_EVENT', 'SUCCESS', 1, ?, ?, ?)`)
-    .run(uid('ARUN'), `Instant AI Concierge response for "${rawMsg.slice(0, 48)}" -> ${detectedIntent}`, Math.max(1, Date.now() - startMs), now);
+    .run(uid('ARUN'), `AI Concierge (${llmEngine.provider}) -> ${detectedIntent}`, Math.max(1, Date.now() - startMs), now);
 
   return {
     ok: true,
@@ -344,7 +427,8 @@ export function handlePublicAiConcierge(payload = {}, dbPath = null) {
     steps,
     detectedIntent,
     mlAnalysis: ml,
-    quickActions
+    quickActions,
+    llmEngine
   };
 }
 
@@ -495,13 +579,14 @@ export function runAutomationTick(dbPath = null, env = process.env, triggerSourc
   return { ok: true, triggerSource, executedCount: executed.length, executed, tickedAt: now };
 }
 
-export function getLiveAutomationPulse(dbPath = null) {
+export function getLiveAutomationPulse(dbPath = null, env = process.env) {
   const db = ensureAutomationSchema(dbPath);
-  const settings = db.prepare(`SELECT * FROM automation_settings WHERE id = 'GLOBAL'`).get();
+  const settings = db.prepare(`SELECT id, founder_availability, global_automation_enabled, heartbeat_seconds, auto_email_leads, ollama_enabled, ollama_base_url, ollama_model FROM automation_settings WHERE id = 'GLOBAL'`).get();
   const activeRules = db.prepare(`SELECT COUNT(*) as c, SUM(run_count) as totalRuns FROM automation_rules WHERE enabled = 1`).get();
   const packagesCount = db.prepare(`SELECT COUNT(*) as c FROM pricing_packages WHERE enabled = 1`).get().c;
   const servicesCount = db.prepare(`SELECT COUNT(*) as c FROM services WHERE enabled = 1`).get().c;
   const aiChatsCount = db.prepare(`SELECT COUNT(*) as c FROM ai_concierge_conversations`).get().c;
+  const ollamaCfg = resolveOllamaConfig(db, env, dbPath);
 
   return {
     ok: true,
@@ -513,18 +598,49 @@ export function getLiveAutomationPulse(dbPath = null) {
     totalAutomationExecutions: Number(activeRules?.totalRuns || 0),
     liveCatalogPackages: packagesCount,
     liveCatalogServices: servicesCount,
-    conciergeConversationsHandled: aiChatsCount
+    conciergeConversationsHandled: aiChatsCount,
+    ollamaEnabled: ollamaCfg.enabled,
+    ollamaModel: ollamaCfg.model,
+    ollamaHasApiKey: ollamaCfg.hasApiKey
   };
 }
 
-export function getAdminAutomationHub(dbPath = null) {
+export function getAdminAutomationHub(dbPath = null, env = process.env) {
   const db = ensureAutomationSchema(dbPath);
-  const settings = db.prepare(`SELECT * FROM automation_settings WHERE id = 'GLOBAL'`).get();
+  const settings = db.prepare(`
+    SELECT id, founder_availability, global_automation_enabled, heartbeat_seconds, auto_email_leads,
+           ollama_enabled, ollama_base_url, ollama_model, updated_by, updated_at
+    FROM automation_settings WHERE id = 'GLOBAL'
+  `).get();
+  const ollamaCfg = resolveOllamaConfig(db, env, dbPath);
   const rules = db.prepare(`SELECT * FROM automation_rules ORDER BY interval_seconds ASC`).all();
   const recentRuns = db.prepare(`SELECT * FROM automation_runs ORDER BY created_at DESC LIMIT 35`).all();
   const mlLeads = db.prepare(`SELECT * FROM ml_lead_scores ORDER BY ml_score DESC, updated_at DESC LIMIT 25`).all();
   const conciergeLogs = db.prepare(`SELECT * FROM ai_concierge_conversations ORDER BY created_at DESC LIMIT 25`).all();
-  return { ok: true, settings, rules, recentRuns, mlLeads, conciergeLogs };
+  return {
+    ok: true,
+    settings,
+    ollama: {
+      enabled: ollamaCfg.enabled,
+      baseUrl: ollamaCfg.baseUrl,
+      model: ollamaCfg.model,
+      hasApiKey: ollamaCfg.hasApiKey,
+      maskedApiKey: ollamaCfg.maskedApiKey,
+      keySource: ollamaCfg.keySource
+    },
+    rules,
+    recentRuns,
+    mlLeads,
+    conciergeLogs
+  };
+}
+
+export async function probeAdminOllamaConnection(session, dbPath = null, env = process.env) {
+  if (!isAuthorizedAdminSession(session, env)) {
+    return { ok: false, status: 403, error: 'Administrator access required.' };
+  }
+  const db = ensureAutomationSchema(dbPath);
+  return testOllamaConnection(db, env, dbPath);
 }
 
 export function updateAutomationSettingsAndRule(session, payload = {}, dbPath = null, env = process.env) {
@@ -546,7 +662,18 @@ export function updateAutomationSettingsAndRule(session, payload = {}, dbPath = 
     logAudit(db, session.email, 'AUTOMATION_RULE_UPDATED', `${rule.id}: enabled=${nextEnabled}, interval=${nextInterval}s`);
   }
 
-  if (payload.founderAvailability || payload.globalAutomationEnabled !== undefined || payload.heartbeatSeconds !== undefined || payload.autoEmailLeads !== undefined) {
+  const hasSettingsPatch =
+    payload.founderAvailability ||
+    payload.globalAutomationEnabled !== undefined ||
+    payload.heartbeatSeconds !== undefined ||
+    payload.autoEmailLeads !== undefined ||
+    payload.ollamaEnabled !== undefined ||
+    payload.ollamaBaseUrl !== undefined ||
+    payload.ollamaModel !== undefined ||
+    payload.ollamaApiKey !== undefined ||
+    payload.clearOllamaApiKey;
+
+  if (hasSettingsPatch) {
     const cur = db.prepare(`SELECT * FROM automation_settings WHERE id = 'GLOBAL'`).get();
     const avail = ['AUTO_WHEN_OFFLINE', 'ALWAYS_AI_CO_PILOT', 'FOUNDER_ONLINE'].includes(payload.founderAvailability)
       ? payload.founderAvailability
@@ -554,13 +681,32 @@ export function updateAutomationSettingsAndRule(session, payload = {}, dbPath = 
     const globalOn = payload.globalAutomationEnabled !== undefined ? (payload.globalAutomationEnabled ? 1 : 0) : cur.global_automation_enabled;
     const hb = payload.heartbeatSeconds !== undefined ? Math.max(5, Math.min(300, Math.round(Number(payload.heartbeatSeconds)))) : cur.heartbeat_seconds;
     const emailOn = payload.autoEmailLeads !== undefined ? (payload.autoEmailLeads ? 1 : 0) : cur.auto_email_leads;
+
+    const ollamaOn = payload.ollamaEnabled !== undefined ? (payload.ollamaEnabled ? 1 : 0) : (cur.ollama_enabled ?? 1);
+    const ollamaUrl = payload.ollamaBaseUrl !== undefined ? normalizeOllamaBaseUrl(payload.ollamaBaseUrl) : (cur.ollama_base_url || 'http://localhost:11434');
+    const ollamaModel = payload.ollamaModel !== undefined ? (String(payload.ollamaModel).trim().slice(0, 80) || 'qwen2.5:3b') : (cur.ollama_model || 'qwen2.5:3b');
+
+    let nextKeyEnc = cur.ollama_api_key_enc || '';
+    if (payload.clearOllamaApiKey) {
+      nextKeyEnc = '';
+    } else if (typeof payload.ollamaApiKey === 'string' && payload.ollamaApiKey.trim()) {
+      nextKeyEnc = encryptSensitiveText(payload.ollamaApiKey.trim(), env, dbPath);
+    }
+
     db.prepare(`
       UPDATE automation_settings
-      SET founder_availability = ?, global_automation_enabled = ?, heartbeat_seconds = ?, auto_email_leads = ?, updated_by = ?, updated_at = ?
+      SET founder_availability = ?, global_automation_enabled = ?, heartbeat_seconds = ?, auto_email_leads = ?,
+          ollama_enabled = ?, ollama_base_url = ?, ollama_model = ?, ollama_api_key_enc = ?, updated_by = ?, updated_at = ?
       WHERE id = 'GLOBAL'
-    `).run(avail, globalOn, hb, emailOn, session.email || BUSINESS_CONFIG.adminEmail, now);
-    logAudit(db, session.email, 'AUTOMATION_SETTINGS_UPDATED', `mode=${avail}, global=${globalOn}, heartbeat=${hb}s`);
+    `).run(avail, globalOn, hb, emailOn, ollamaOn, ollamaUrl, ollamaModel, nextKeyEnc, session.email || BUSINESS_CONFIG.adminEmail, now);
+
+    logAudit(
+      db,
+      session.email,
+      'AUTOMATION_SETTINGS_UPDATED',
+      `mode=${avail}, global=${globalOn}, ollama=${ollamaOn}, model=${ollamaModel}, keyUpdated=${Boolean(payload.ollamaApiKey || payload.clearOllamaApiKey)}`
+    );
   }
 
-  return getAdminAutomationHub(dbPath);
+  return getAdminAutomationHub(dbPath, env);
 }

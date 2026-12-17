@@ -117,14 +117,24 @@ export default function LiveChatWidget() {
   // Unread badge count
   const unreadCount = thread?.unreadByCustomer || 0;
 
-  // 24/7 Autonomous AI Concierge Reply when Founder is unavailable or instant mode active
+  // 24/7 Autonomous AI Concierge Reply powered by Ollama Human-Like LLM + deterministic fallback
   const triggerAiConciergeReply = async (messageText) => {
     setAiThinking(true);
     try {
+      const latestThread = getChatThread(threadId);
+      const history = (latestThread?.messages || [])
+        .filter((m) => m && m.type !== 'voice' && typeof m.text === 'string' && m.text.trim())
+        .slice(-7, -1)
+        .map((m) => ({
+          role: m.sender === 'admin' ? 'assistant' : 'user',
+          content: m.text
+        }));
+
       const res = await apiRequest('/api/public/ai-concierge', {
         method: 'POST',
         body: JSON.stringify({
           message: messageText,
+          history,
           threadId,
           customerName: guestName || currentUser?.name || 'Website Visitor',
           customerEmail: guestEmail || currentUser?.email || '',
@@ -138,8 +148,8 @@ export default function LiveChatWidget() {
           sender: 'admin',
           senderName: 'KARVAN AI Architect (24/7 Concierge)',
           text: res.reply,
-          steps: res.steps || null,
-          actions: res.quickActions || null,
+          steps: Array.isArray(res.steps) && res.steps.length > 0 ? res.steps : null,
+          actions: Array.isArray(res.quickActions) && res.quickActions.length > 0 ? res.quickActions : null,
           type: 'text'
         });
         if (Array.isArray(res.quickActions)) setAiActions(res.quickActions);

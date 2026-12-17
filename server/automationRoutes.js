@@ -3,6 +3,7 @@ import {
   getAdminAutomationHub,
   getLiveAutomationPulse,
   handlePublicAiConcierge,
+  probeAdminOllamaConnection,
   runAutomationTick,
   updateAutomationSettingsAndRule
 } from './automationEngine.js';
@@ -51,13 +52,13 @@ export async function handleAutomationRequest({
   try {
     if (pathname === '/api/public/ai-concierge' && method === 'POST') {
       const body = parseJsonSafe(await readRawBody(req));
-      const result = handlePublicAiConcierge(body, dbPath);
+      const result = await handlePublicAiConcierge(body, dbPath, env);
       sendJson(res, result.ok ? 200 : (result.status || 400), result);
       return true;
     }
 
     if (pathname === '/api/automation/live-pulse' && method === 'GET') {
-      const pulse = getLiveAutomationPulse(dbPath);
+      const pulse = getLiveAutomationPulse(dbPath, env);
       sendJson(res, 200, pulse);
       return true;
     }
@@ -79,7 +80,13 @@ export async function handleAutomationRequest({
       }
 
       if (pathname === '/api/admin/automation/hub' && method === 'GET') {
-        sendJson(res, 200, getAdminAutomationHub(dbPath));
+        sendJson(res, 200, getAdminAutomationHub(dbPath, env));
+        return true;
+      }
+
+      if (pathname === '/api/admin/automation/ollama-test' && method === 'POST') {
+        const probeRes = await probeAdminOllamaConnection(session, dbPath, env);
+        sendJson(res, probeRes.ok ? 200 : (probeRes.status >= 400 ? probeRes.status : 200), probeRes);
         return true;
       }
 
@@ -92,7 +99,7 @@ export async function handleAutomationRequest({
 
       if (pathname === '/api/admin/automation/tick' && method === 'POST') {
         const tickRes = runAutomationTick(dbPath, env, 'ADMIN_MANUAL');
-        const hub = getAdminAutomationHub(dbPath);
+        const hub = getAdminAutomationHub(dbPath, env);
         sendJson(res, 200, { ...hub, tickResult: tickRes });
         return true;
       }
