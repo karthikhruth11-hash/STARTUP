@@ -1,9 +1,9 @@
-.git
-.env
-.env.*
-data
-scripts
+/.git
+/.env
+/.env.*
+/data
+/scripts
 *.pdf
-scratch*
-dist
-node_modules
+/scratch*
+/dist
+/node_modules
