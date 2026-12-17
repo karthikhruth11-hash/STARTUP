@@ -156,7 +156,7 @@ export async function generateHumanOllamaReply({
     return { ok: false, reason: 'ollama_disabled' };
   }
 
-  const effectiveTimeout = timeoutMs ?? (process.env.VERCEL ? 8000 : 16000);
+  const effectiveTimeout = timeoutMs ?? (process.env.VERCEL ? 7500 : 8500);
   const pkgCompact = (packages || [])
     .slice(0, 4)
     .map((p) => `${p.name} ₹${Number(p.price_inr || 0).toLocaleString('en-IN')}`)
@@ -202,57 +202,74 @@ export async function generateHumanOllamaReply({
     { role: 'user', content: String(message || '').slice(0, 700) }
   ];
 
-  const t0 = Date.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), effectiveTimeout);
+  const runChatAttempt = async (targetModel, attemptTimeout) => {
+    const t0 = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), attemptTimeout);
+    try {
+      const resp = await fetch(`${config.baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: buildHeaders(config.apiKey),
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: targetModel,
+          stream: false,
+          keep_alive: '15m',
+          options: {
+            temperature: 0.7,
+            top_p: 0.9,
+            num_predict: 145
+          },
+          messages
+        })
+      });
 
-  try {
-    const resp = await fetch(`${config.baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: buildHeaders(config.apiKey),
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: config.model,
-        stream: false,
-        keep_alive: '15m',
-        options: {
-          temperature: 0.7,
-          top_p: 0.9,
-          num_predict: 165
-        },
-        messages
-      })
-    });
+      const latencyMs = Date.now() - t0;
+      if (!resp.ok) {
+        return { ok: false, status: resp.status, latencyMs, reason: `http_${resp.status}` };
+      }
 
-    const latencyMs = Date.now() - t0;
-    if (!resp.ok) {
-      return { ok: false, status: resp.status, latencyMs, reason: `http_${resp.status}` };
-    }
+      const data = await resp.json().catch(() => null);
+      const rawContent = data?.message?.content || data?.response || '';
+      const parsed = rawContent.trim().startsWith('{') ? safeParseModelJson(rawContent) : null;
+      const replyText = cleanHumanText(parsed?.reply || rawContent);
 
-    const data = await resp.json().catch(() => null);
-    const rawContent = data?.message?.content || data?.response || '';
-    const parsed = rawContent.trim().startsWith('{') ? safeParseModelJson(rawContent) : null;
-    const replyText = cleanHumanText(parsed?.reply || rawContent);
-
-    if (replyText) {
+      if (replyText) {
+        return {
+          ok: true,
+          reply: replyText,
+          steps: Array.isArray(parsed?.steps) ? parsed.steps.slice(0, 4) : [],
+          detectedIntent: parsed?.intent || (isSupportChannel ? 'CUSTOMER_SUPPORT' : 'CONVERSATIONAL_AI'),
+          model: data?.model || targetModel,
+          latencyMs
+        };
+      }
+      return { ok: false, latencyMs, reason: 'empty_ollama_output' };
+    } catch (err) {
       return {
-        ok: true,
-        reply: replyText,
-        steps: Array.isArray(parsed?.steps) ? parsed.steps.slice(0, 4) : [],
-        detectedIntent: parsed?.intent || (isSupportChannel ? 'CUSTOMER_SUPPORT' : 'CONVERSATIONAL_AI'),
-        model: data?.model || config.model,
-        latencyMs
+        ok: false,
+        latencyMs: Date.now() - t0,
+        reason: err?.name === 'AbortError' ? 'ollama_timeout' : (err?.message || 'ollama_unreachable')
       };
+    } finally {
+      clearTimeout(timer);
     }
+  };
 
-    return { ok: false, latencyMs, reason: 'empty_ollama_output' };
-  } catch (err) {
-    return {
-      ok: false,
-      latencyMs: Date.now() - t0,
-      reason: err?.name === 'AbortError' ? 'ollama_timeout' : (err?.message || 'ollama_unreachable')
-    };
-  } finally {
-    clearTimeout(timer);
+  const primary = await runChatAttempt(config.model, effectiveTimeout);
+  if (primary.ok) return primary;
+
+  // On slow local CPU, if a larger local model (e.g. qwen2.5:3b) times out or misses,
+  // auto-failover cleanly to lightweight qwen2.5:0.5b (~0.5s-2.5s) before rule fallback.
+  const isLocalHost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(config.baseUrl);
+  if (
+    isLocalHost &&
+    config.model !== 'qwen2.5:0.5b' &&
+    (primary.reason === 'ollama_timeout' || primary.status === 404)
+  ) {
+    const fastFallback = await runChatAttempt('qwen2.5:0.5b', 6000);
+    if (fastFallback.ok) return fastFallback;
   }
+
+  return primary;
 }

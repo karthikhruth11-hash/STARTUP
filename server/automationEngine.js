@@ -318,9 +318,31 @@ export async function handlePublicAiConcierge(payload = {}, dbPath = null, env =
 
   // Auto-detect if visitor is asking a structured walkthrough vs casual human chat
   const wantsStepsGuide = /\b(step|steps|how does|how do i|pricing|price|plan|package|feature|facility|facilities|explain all|recruit|apply|exam|interview)\b/.test(lower);
+  const isSupportQuery =
+    payload.channel === 'customer_support' ||
+    payload.channel === 'support_ticket' ||
+    /\b(support|help|ticket|issue|problem|error|bug|pending|verification|refund|complaint|stuck|failed|not working|delay)\b/.test(lower);
 
   // Intent-based quick actions & structured fallback/step-cards when relevant
-  if (/\b(job|career|hire|hiring|apply|intern|interview|exam|recruit|join team|work with)\b/.test(lower)) {
+  if (isSupportQuery) {
+    const supportSteps = [
+      { step: 'Step 1', title: 'Check Payment / Ticket Status', summary: 'Open Client Dashboard -> Entry & Support to verify your UPI UTR number, booking state, or open support tickets.' },
+      { step: 'Step 2', title: 'Share 12-Digit UTR or Screenshot', summary: 'If UPI verification is pending, reply with your 12-digit UTR or attach your payment receipt under Support & Complaint Request.' },
+      { step: 'Step 3', title: 'Direct Founder Resolution', summary: `Reach Sole Founder Karthik C. on WhatsApp (+${BUSINESS_CONFIG.whatsappNumber}) or ${BUSINESS_CONFIG.contactEmail} for fast manual verification.` }
+    ];
+    if (!replyText) {
+      detectedIntent = 'CUSTOMER_SUPPORT_TRIAGE';
+      replyText = `I hear you${payload.customerName ? `, ${payload.customerName}` : ''} — let's get this sorted out right away. You can check your status directly or escalate to Sole Founder Karthik C. using these quick steps:`;
+      steps = supportSteps;
+    } else if (wantsStepsGuide && (!steps || steps.length === 0)) {
+      steps = supportSteps;
+    }
+    quickActions = [
+      { label: 'Client Support Portal', page: 'dashboard' },
+      { label: 'Explore Services', page: 'services' },
+      { label: 'Start a Project', action: 'start_project' }
+    ];
+  } else if (/\b(job|career|hire|hiring|apply|intern|interview|exam|recruit|join team|work with)\b/.test(lower)) {
     const careerSteps = [
       { step: 'Step 1', title: 'Complete Employee Registration', summary: 'Verify email via OTP and upload your profile photo, PDF resume, GitHub & portfolio links.' },
       { step: 'Step 2', title: 'Admin Application Review', summary: 'Sole Founder & Lead Architect reviews your credentials against active engineering requirements.' },

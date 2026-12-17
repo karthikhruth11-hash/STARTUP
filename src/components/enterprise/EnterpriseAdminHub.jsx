@@ -917,13 +917,32 @@ export default function EnterpriseAdminHub({ projects: propProjects = [], employ
             ))}
             <h5 style={{ marginTop: '0.9rem', marginBottom: '0.4rem' }}>Support Tickets ({supportTickets.length})</h5>
             {supportTickets.length === 0 ? <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>No active support tickets.</div> : supportTickets.slice(0, 5).map((t) => (
-              <div key={t.id} style={{ padding: '0.45rem', borderBottom: '1px solid rgba(255,255,255,0.06)', fontSize: '0.78rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
-                <span>{t.subject} ({t.status})</span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => runAction(async () => {
-                  await apiRequest(`/api/admin/enterprise/support/${encodeURIComponent(t.id)}/lifecycle`, { method: 'POST', body: JSON.stringify({ action: t.status === 'RESOLVED' ? 'REOPEN' : 'RESOLVE', note: 'Updated via Enterprise Admin Desk' }) });
-                  setNotice(`Updated ticket ${t.id}.`);
-                  await loadAllAdminEnterprise();
-                })}>{t.status === 'RESOLVED' ? 'Reopen' : 'Resolve'}</button>
+              <div key={t.id} style={{ padding: '0.55rem', borderBottom: '1px solid rgba(255,255,255,0.06)', fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+                  <span><strong>{t.subject}</strong> ({t.status})</span>
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => runAction(async () => {
+                      const ai = await apiRequest('/api/public/ai-concierge', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          channel: 'customer_support',
+                          customerName: t.clientName || t.client_name || 'Client',
+                          threadId: `ent_ticket_${t.id}`,
+                          message: `Customer opened ticket "${t.subject}": "${t.description || t.subject}". Draft a concise, empathetic human support resolution as KARVAN Founder Karthik C.`
+                        })
+                      });
+                      const draft = ai?.reply || 'Reviewed by KARVAN Support — please share your Order/UTR details if needed.';
+                      await apiRequest(`/api/admin/enterprise/support/${encodeURIComponent(t.id)}/lifecycle`, { method: 'POST', body: JSON.stringify({ action: 'RESOLVE', note: draft }) });
+                      setNotice(`AI Support reply sent & ticket ${t.id} resolved.`);
+                      await loadAllAdminEnterprise();
+                    })}>AI Reply &amp; Resolve</button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => runAction(async () => {
+                      await apiRequest(`/api/admin/enterprise/support/${encodeURIComponent(t.id)}/lifecycle`, { method: 'POST', body: JSON.stringify({ action: t.status === 'RESOLVED' ? 'REOPEN' : 'RESOLVE', note: 'Updated via Enterprise Admin Desk' }) });
+                      setNotice(`Updated ticket ${t.id}.`);
+                      await loadAllAdminEnterprise();
+                    })}>{t.status === 'RESOLVED' ? 'Reopen' : 'Resolve'}</button>
+                  </div>
+                </div>
               </div>
             ))}
           </div>
