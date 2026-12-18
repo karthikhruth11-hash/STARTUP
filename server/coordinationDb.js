@@ -196,27 +196,12 @@ export async function adminTransitionCandidateStage(session, appId, payload = {}
   }
 
   const prevStage = inferWorkflowStageFromApp(existing);
-  if (targetStage === 'INTERVIEW_APPROVED' || targetStage === 'INTERVIEW_SCHEDULED') {
-    const completedExam = db.prepare(`SELECT id FROM external_exam_assignments WHERE LOWER(candidate_email) = ? AND status = 'COMPLETED' LIMIT 1`)
-      .get(String(existing.applicant_email || '').toLowerCase());
-    const hasExamDone = Boolean(
-      completedExam ||
-      ['EXAMINATION_COMPLETED', 'INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(prevStage)
-    );
-    if (!hasExamDone) {
-      return {
-        ok: false,
-        status: 403,
-        error: 'Candidate must complete their assigned examination and be shortlisted before opening Live Interview.'
-      };
-    }
-  }
   const legacyStatus = STAGE_TO_LEGACY_STATUS[targetStage] || existing.status;
   const now = new Date().toISOString();
   const note = String(payload.note || '').trim();
   const adminNotes = payload.adminNotes !== undefined ? String(payload.adminNotes) : existing.admin_notes;
   const rejectionReason = targetStage === 'REJECTED' ? String(payload.rejectionReason || note || 'Did not meet current selection requirements.') : existing.rejection_reason;
-  const nextInterviewApproved = targetStage === 'INTERVIEW_APPROVED' || ['INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(targetStage)
+  const nextInterviewApproved = targetStage === 'INTERVIEW_APPROVED' || ['INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'TRAINING', 'SELECTED', 'HIRED'].includes(targetStage)
     ? 1
     : targetStage === 'REJECTED'
       ? 0
@@ -572,7 +557,7 @@ export async function adminCoordinateInterview(session, payload = {}, dbPath = n
     const instructions = String(payload.instructions || payload.invitationMessage || sched.instructions || '').trim();
     db.prepare(`
       UPDATE interview_schedules
-      SET external_meeting_url = ?, meeting_platform = ?, instructions = ?, invitation_message = ?, updated_at = ?
+      SET external_meeting_url = ?, meeting_platform = ?, instructions = ?, invitation_message = ?, opened_at = '', status = 'SCHEDULED', updated_at = ?
       WHERE id = ?
     `).run(meetingUrl, platform, instructions, instructions, now, schedId);
 
@@ -618,18 +603,12 @@ export async function adminCoordinateInterview(session, payload = {}, dbPath = n
     if (!app) return { ok: false, status: 404, error: 'Candidate application not found.' };
 
     const stage = inferWorkflowStageFromApp(app);
-    const completedExam = db.prepare(`SELECT id FROM external_exam_assignments WHERE LOWER(candidate_email) = ? AND status = 'COMPLETED' LIMIT 1`)
-      .get(String(app.applicant_email || '').toLowerCase());
-    const hasCompletedExam = Boolean(
-      completedExam ||
-      ['EXAMINATION_COMPLETED', 'INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(stage)
-    );
     const isApproved = Boolean(
       app.interview_approved ||
-      ['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(stage)
+      ['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'TRAINING', 'SELECTED', 'HIRED'].includes(stage)
     );
-    if (!isApproved || !hasCompletedExam) {
-      return { ok: false, status: 403, error: 'Candidate must complete their examination and be shortlisted/approved for interview before scheduling.' };
+    if (!isApproved) {
+      return { ok: false, status: 403, error: 'Candidate must be approved for 1-time Live Interview before scheduling.' };
     }
 
     const rawUrl = String(payload.meetingUrl || payload.externalMeetingUrl || existingSchedule?.external_meeting_url || '').trim();
@@ -682,7 +661,7 @@ export async function adminCoordinateInterview(session, payload = {}, dbPath = n
         UPDATE interview_schedules
         SET scheduled_date = ?, scheduled_time = ?, scheduled_at_iso = ?, timezone = 'Asia/Kolkata',
             status = ?, invitation_message = ?, duration_minutes = ?, meeting_platform = ?,
-            external_meeting_url = ?, instructions = ?, updated_at = ?
+            external_meeting_url = ?, instructions = ?, opened_at = '', updated_at = ?
         WHERE id = ?
       `).run(payload.scheduledDate, payload.scheduledTime, parsedIst.iso, action === 'RESCHEDULE' ? 'RESCHEDULED' : 'SCHEDULED', instructions, durationMin, platform, meetingUrl, instructions, now, schedId);
     }
@@ -802,11 +781,14 @@ export function candidateOpenLiveInterview(session, scheduleId, dbPath = null) {
   if (sched.status === 'CANCELLED') {
     return { ok: false, status: 403, error: 'This interview has been cancelled by Administrator.' };
   }
+  if (String(sched.opened_at || '').trim()) {
+    return { ok: false, status: 403, error: 'Your one-time interview link has already been used. Contact Administrator to reschedule if needed.' };
+  }
 
   const appRow = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(sched.application_id);
   const gate = computeSequentialAccessGate({ appRow });
   if (!gate.interviewAccessUnlocked) {
-    return { ok: false, status: 403, error: 'Live interview unlocks only after exam completion and shortlisting.' };
+    return { ok: false, status: 403, error: 'Live interview unlocks only after Administrator approves your profile.' };
   }
 
   const url = normalizeHttpUrl(sched.external_meeting_url);
@@ -815,22 +797,23 @@ export function candidateOpenLiveInterview(session, scheduleId, dbPath = null) {
   }
 
   const now = new Date().toISOString();
-  db.prepare(`UPDATE interview_schedules SET opened_at = COALESCE(NULLIF(opened_at, ''), ?), status = 'COMPLETED', updated_at = ? WHERE id = ?`)
+  db.prepare(`UPDATE interview_schedules SET opened_at = ?, status = 'COMPLETED', updated_at = ? WHERE id = ?`)
     .run(now, now, sched.id);
 
-  if (appRow && !['SELECTED', 'HIRED', 'REJECTED'].includes(inferWorkflowStageFromApp(appRow))) {
+  if (appRow && !['TRAINING', 'SELECTED', 'HIRED', 'REJECTED'].includes(inferWorkflowStageFromApp(appRow))) {
     db.prepare(`UPDATE employee_applications SET status = 'INTERVIEW_COMPLETED', workflow_stage = 'INTERVIEW_COMPLETED', updated_at = ? WHERE id = ?`)
       .run(now, appRow.id);
-    db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'INTERVIEW_COMPLETED', ?, 'Candidate clicked live interview link and attended interview', ?)`)
+    db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'INTERVIEW_COMPLETED', ?, 'Candidate used one-time live interview link', ?)`)
       .run(uid('RSH'), appRow.id, inferWorkflowStageFromApp(appRow), session.email, now);
   }
 
   return {
     ok: true,
     externalUrl: url,
+    oneTimeUsed: true,
     status: 'COMPLETED',
     workflowStage: 'INTERVIEW_COMPLETED',
-    note: 'Live interview link opened — marked as interview attended, awaiting Administrator final selection decision.'
+    note: 'One-time live interview link opened — marked as interview attended, awaiting Administrator decision (Direct Employ, Training, or Reject).'
   };
 }
 
@@ -960,6 +943,7 @@ export async function adminActivateEmployeeFromCandidate(session, appId, payload
   extra.designation = designation;
   extra.joiningDate = joiningDate;
   extra.sourceApplicationId = app.id;
+  extra.trainingOnly = false;
 
   const appSkillsRow = db.prepare(`SELECT * FROM employee_skills WHERE application_id = ?`).get(app.id) || {};
   const skills = Array.from(new Set(
@@ -1035,6 +1019,115 @@ export async function adminActivateEmployeeFromCandidate(session, appId, payload
   });
 
   return { ok: true, employeeId: empId, userId: userRow.id, emailSent: emailRes.ok, emailStatus: emailRes.deliveryStatus };
+}
+
+/**
+ * Founder 3-Way Post-Interview Decision:
+ * - DIRECT_EMPLOY / PROMOTE_TO_WORK -> Immediate Work & Daily Project Updates access (HIRED)
+ * - PUSH_TO_TRAINING -> Candidate knows basics; unlocks ONLY Zoom Training & Study Materials (TRAINING)
+ * - REJECT -> Rejects & locks access (REJECTED)
+ */
+export async function adminPostInterviewDecision(session, appId, payload = {}, dbPath = null, env = process.env, mailTransport = null) {
+  if (!isAuthorizedAdminSession(session, env)) {
+    return { ok: false, status: 403, error: 'Administrator authorization required.' };
+  }
+  const decision = String(payload.decision || '').trim().toUpperCase();
+  if (!['DIRECT_EMPLOY', 'PROMOTE_TO_WORK', 'PUSH_TO_TRAINING', 'REJECT'].includes(decision)) {
+    return { ok: false, status: 400, error: 'Decision must be DIRECT_EMPLOY, PUSH_TO_TRAINING, PROMOTE_TO_WORK, or REJECT.' };
+  }
+
+  if (decision === 'DIRECT_EMPLOY' || decision === 'PROMOTE_TO_WORK') {
+    const res = await adminActivateEmployeeFromCandidate(session, appId, payload, dbPath, env, mailTransport);
+    return res.ok ? { ...res, decision, workflowStage: 'HIRED', trainingUnlocked: true, workUnlocked: true } : res;
+  }
+
+  if (decision === 'REJECT') {
+    return adminTransitionCandidateStage(
+      session,
+      appId,
+      {
+        stage: 'REJECTED',
+        rejectionReason: payload.rejectionReason || payload.note || 'Not selected after interview.',
+        note: payload.note || 'Rejected after interview'
+      },
+      dbPath,
+      env,
+      mailTransport
+    );
+  }
+
+  // PUSH_TO_TRAINING
+  const db = ensureCoordinationSchema(dbPath);
+  const app = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(appId);
+  if (!app) return { ok: false, status: 404, error: 'Application not found.' };
+  const cleanEmail = String(app.applicant_email || '').trim().toLowerCase();
+  const userRow = db.prepare(`SELECT * FROM users WHERE LOWER(email) = ?`).get(cleanEmail);
+  if (!userRow) return { ok: false, status: 404, error: 'No verified user account found for candidate email.' };
+
+  const empId = String(payload.employeeId || userRow.worker_id || `TRN-${crypto.randomInt(1000, 9999)}`).trim().toUpperCase();
+  const department = String(payload.department || app.preferred_department || 'Engineering').trim();
+  const designation = String(payload.designation || app.preferred_job_role || 'Trainee Engineer').trim();
+  const now = new Date().toISOString();
+  const prevStage = inferWorkflowStageFromApp(app);
+
+  const extra = safeJsonParse(userRow.extra_json, {});
+  extra.designation = designation;
+  extra.sourceApplicationId = app.id;
+  extra.trainingOnly = true;
+
+  db.exec('BEGIN');
+  try {
+    db.prepare(`UPDATE users SET role = 'EMPLOYEE', status = 'Active', worker_id = ?, department = ?, extra_json = ?, updated_at = ? WHERE id = ?`)
+      .run(empId, department, JSON.stringify(extra), now, userRow.id);
+    db.prepare(`UPDATE sessions SET role = 'EMPLOYEE' WHERE LOWER(email) = ?`).run(cleanEmail);
+    db.prepare(`UPDATE employee_applications SET status = 'SELECTED', workflow_stage = 'TRAINING', updated_at = ? WHERE id = ?`).run(now, app.id);
+    db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'TRAINING', ?, ?, ?)`)
+      .run(uid('RSH'), app.id, prevStage, session.email, payload.note || `Assigned to KAVRON Training Track (${empId})`, now);
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw err;
+  }
+
+  recordAdminActivity(db, {
+    adminEmail: session.email,
+    action: 'PUSHED_TO_TRAINING',
+    targetType: 'APPLICATION',
+    targetId: app.id,
+    previousValue: prevStage,
+    newValue: { empId, department, designation }
+  });
+
+  addCoordNotification(db, {
+    applicationId: app.id,
+    recipientEmail: cleanEmail,
+    title: `Training Track Unlocked — ${empId}`,
+    message: `Founder approved you for KAVRON Training (${department}). Attend live Zoom classes and study materials in your portal. Work access unlocks once you graduate training.`,
+    category: 'TRAINING'
+  });
+
+  const emailRes = await deliverTrackedEmail({
+    db,
+    to: cleanEmail,
+    subject: `[KARVAN] Welcome to Training Track (${empId})`,
+    category: 'TRAINING_TRACK_UNLOCKED',
+    relatedId: app.id,
+    html: `<div style="font-family:Arial,sans-serif;padding:22px;background:#0b1220;color:#f8fafc;border-radius:12px;"><h2>Training Access Unlocked, ${escapeHtml(app.full_name)}!</h2><p>Following your interview, KAVRON has enrolled you in our <strong>Live Training Academy</strong> (${escapeHtml(empId)} • ${escapeHtml(department)}).</p><p>Sign in to view your upcoming Zoom class links and shared study materials.</p></div>`,
+    text: `Welcome to KARVAN Training Track (${empId}, ${department}). Sign in to attend live Zoom classes and view study materials.`,
+    env,
+    mailTransport
+  });
+
+  return {
+    ok: true,
+    decision,
+    employeeId: empId,
+    workflowStage: 'TRAINING',
+    trainingUnlocked: true,
+    workUnlocked: false,
+    emailSent: emailRes.ok,
+    emailStatus: emailRes.deliveryStatus
+  };
 }
 
 export function adminManageDirectory(session, query = {}, actionPayload = null, dbPath = null, env = process.env) {
@@ -1449,8 +1542,11 @@ export function getEmployeeCoordinationPortal(session, dbPath = null, env = proc
       `).all(email)
     : [];
 
-  // 3) Full Courses, Zoom Classes, Study Materials, Tasks & Announcements ONLY after Interview Selected + Full Employee Access
-  const classes = accessState.fullPortalUnlocked
+  // 3) Zoom Training Classes & Study Materials unlock in TRAINING or HIRED/WORK mode
+  const canAccessTraining = Boolean(accessState.trainingUnlocked || accessState.workUnlocked || accessState.fullPortalUnlocked);
+  const canAccessWork = Boolean(accessState.workUnlocked ?? accessState.fullPortalUnlocked);
+
+  const classes = canAccessTraining
     ? db.prepare(`SELECT * FROM training_classes ORDER BY class_date ASC, start_time ASC`).all()
         .filter((c) => {
           if (c.status === 'CANCELLED' || c.is_published === 0) return false;
@@ -1460,7 +1556,7 @@ export function getEmployeeCoordinationPortal(session, dbPath = null, env = proc
         })
     : [];
 
-  const studyMaterials = accessState.fullPortalUnlocked
+  const studyMaterials = canAccessTraining
     ? db.prepare(`SELECT * FROM training_sources ORDER BY created_at DESC`).all()
         .filter((s) => {
           if (s.is_published === 0) return false;
@@ -1470,12 +1566,13 @@ export function getEmployeeCoordinationPortal(session, dbPath = null, env = proc
         })
     : [];
 
-  const tasks = accessState.fullPortalUnlocked
+  // 4) Work Tasks, Company Announcements & Client Project Work unlock ONLY when Direct Employed or Promoted to Work
+  const tasks = canAccessWork
     ? db.prepare(`SELECT * FROM coordination_tasks WHERE LOWER(assigned_to_email) = ? ORDER BY updated_at DESC`).all(email)
         .map((t) => ({ ...t, assigned_email: t.assigned_to_email, submission_url: t.project_url, deliverable_note: t.deliverable_notes }))
     : [];
 
-  const announcements = accessState.fullPortalUnlocked
+  const announcements = canAccessWork
     ? db.prepare(`SELECT * FROM company_announcements ORDER BY created_at DESC LIMIT 30`).all()
         .map((a) => ({ ...a, content: a.body }))
         .filter((ann) => {

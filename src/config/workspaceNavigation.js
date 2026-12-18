@@ -232,11 +232,19 @@ export function getAdminNavigationGroups(counts = {}) {
       items: [
         {
           id: 'recruitment-system',
-          label: 'Recruitment, Exams & Live Interviews',
+          label: 'Candidate Review, 1-Time Interview & Decisions',
           badge: 'Hiring',
           badgeTone: 'amber',
-          shortDesc: '1) Approve & shortlist candidates -> 2) Assign external exam links & record scores -> 3) Share interview date & live link -> 4) Select & activate employee access.',
-          steps: ['Approve & shortlist candidate -> Assign Exam link', 'Confirm exam result -> Share interview date & live link -> Activate employee']
+          shortDesc: '1) Approve candidate -> 2) Grant 1-time Live Interview link -> 3) Decide: Direct Employ, Send to Training, or Reject.',
+          steps: ['Approve application & schedule 1-time interview', 'Decide Direct Work, Training Track, or Reject after interview']
+        },
+        {
+          id: 'client-projects-sync',
+          label: 'Client ₹1 Projects, Repos & Daily Updates',
+          badge: 'Live Sync',
+          badgeTone: 'blue',
+          shortDesc: 'Verify client ₹1 payments, set GitHub Repo URLs, assign working employees, and edit or post live daily updates.',
+          steps: ['Verify ₹1 UTR to unlock Client Project Dashboard', 'Attach GitHub Repo URL & edit/post daily updates with email notification']
         },
         {
           id: 'training-academy',
@@ -314,65 +322,80 @@ export function getEmployeeNavigationGroups(counts = {}) {
     notificationsCount = 0,
     accessState = null
   } = counts;
-  const fullPortalUnlocked = accessState ? Boolean(accessState.fullPortalUnlocked) : true;
-  const examUnlocked = accessState ? Boolean(accessState.applicationApprovedForExam || accessState.fullPortalUnlocked) : true;
-  const interviewUnlocked = accessState ? Boolean(accessState.interviewAccessUnlocked || accessState.fullPortalUnlocked) : true;
+  const fullPortalUnlocked = accessState ? Boolean(accessState.workUnlocked ?? accessState.fullPortalUnlocked) : true;
+  const trainingUnlocked = accessState ? Boolean(accessState.trainingUnlocked || accessState.workUnlocked || accessState.fullPortalUnlocked) : true;
+  const examUnlocked = accessState ? Boolean(accessState.applicationApprovedForExam || fullPortalUnlocked) : true;
+  const interviewUnlocked = accessState ? Boolean(accessState.interviewAccessUnlocked || fullPortalUnlocked) : true;
 
   const coreItems = [
     {
       id: 'overview',
       label: 'Overview',
       shortDesc: fullPortalUnlocked
-        ? 'Welcome cockpit showing Employee ID, department, designation, account status, upcoming Zoom classes, and important notifications.'
-        : 'Recruitment & verification status cockpit. Full portal features unlock once Administrator approves selection after your live interview.',
+        ? 'Welcome cockpit showing Employee ID, department, designation, assigned projects, and daily work updates.'
+        : trainingUnlocked
+          ? 'Training Mode active — attend live Zoom classes and study materials. Full project work unlocks once Founder promotes you.'
+          : 'Application submitted. Direct access stays locked until Administrator approves your profile and grants a 1-time interview link.',
       steps: fullPortalUnlocked
-        ? ['Review upcoming Zoom training classes & tasks', 'Check company announcements & recruitment status']
-        : ['Await Admin approval & shortlist -> Complete external exam -> Attend scheduled live interview -> Receive full portal access']
+        ? ['Post today’s daily update for assigned client projects', 'Review assigned tasks & company announcements']
+        : trainingUnlocked
+          ? ['Open My Training to join Founder Zoom sessions & read materials', 'Wait for Promote to Work approval after training']
+          : ['Await Administrator approval -> Receive 1-time Interview link -> Direct Work, Training, or Decision']
     },
     {
       id: 'profile',
       label: 'My Profile',
-      shortDesc: 'Personal details, educational qualifications, technical skills, uploaded resume, portfolio links & account security.',
-      steps: ['Keep mobile, skills, and photograph updated', 'Change account password or sign out securely']
+      shortDesc: 'Personal details, educational qualifications, technical skills, uploaded resume, and account settings.',
+      steps: ['Keep mobile, skills, and portfolio links current', 'Update password or sign out securely']
     },
     {
       id: 'application',
       label: 'My Application',
-      shortDesc: 'Original candidate application history, 10-stage recruitment timeline, examination & selection status.',
-      steps: ['Track all recruitment milestones & admin notes', 'Download submitted candidate documents']
+      shortDesc: 'Original application status and Administrator decision timeline.',
+      steps: ['Track approval, 1-time interview, and decision milestones']
     },
+    ...(interviewUnlocked ? [{
+      id: 'interviews',
+      label: '1-Time Live Interview',
+      badge: interviewsCount > 0 ? String(interviewsCount) : null,
+      badgeTone: 'blue',
+      shortDesc: 'Scheduled IST interview details & single-use Join Interview link.',
+      steps: ['Check scheduled IST date & time', 'Use your 1-time interview link carefully']
+    }] : []),
     ...(examUnlocked ? [{
       id: 'examinations',
       label: 'My Examinations',
       badge: examsCount > 0 ? String(examsCount) : null,
       badgeTone: 'amber',
-      shortDesc: 'Assigned external examination links, instructions, deadlines, and Administrator-confirmed completion results.',
-      steps: ['Open external examination URL on time', 'View confirmed result & Administrator remarks']
+      shortDesc: 'Optional assigned external examination links & confirmed results.',
+      steps: ['Open external examination URL when assigned']
     }] : []),
-    ...(interviewUnlocked ? [{
-      id: 'interviews',
-      label: 'My Interviews',
-      badge: interviewsCount > 0 ? String(interviewsCount) : null,
-      badgeTone: 'blue',
-      shortDesc: 'Scheduled IST video interview dates, times, instructions, direct Zoom/Google Meet Join links & history.',
-      steps: ['Check scheduled IST date first', 'Click Join Live Interview once Administrator shares the meeting URL']
-    }] : []),
-    ...(fullPortalUnlocked ? [
+    ...(trainingUnlocked ? [
       {
         id: 'training',
-        label: 'My Training',
+        label: 'My Training (Zoom & Materials)',
         badge: classesCount > 0 ? `${classesCount} Classes` : null,
         badgeTone: 'emerald',
-        shortDesc: 'Upcoming Zoom classes coordinated by Karthik C., direct Join Class links, training notices & shared study materials.',
-        steps: ['Open upcoming Zoom session link on schedule', 'Access assigned PDFs, code repos & external resources']
+        shortDesc: 'Live Zoom classes taught by Karthik C. and shared study materials.',
+        steps: ['Join upcoming Zoom sessions on time', 'Download assigned learning resources']
+      }
+    ] : []),
+    ...(fullPortalUnlocked ? [
+      {
+        id: 'daily-work',
+        label: 'Daily Project Updates',
+        badge: projectsCount > 0 ? String(projectsCount) : null,
+        badgeTone: 'blue',
+        shortDesc: 'Submit daily progress updates ("what I completed today") for your assigned client projects.',
+        steps: ['Select your assigned client project', 'Write today’s progress summary & notify client']
       },
       {
         id: 'tasks',
         label: 'My Tasks',
         badge: tasksCount > 0 ? String(tasksCount) : null,
         badgeTone: 'amber',
-        shortDesc: 'Assigned engineering/training tasks, deadlines, progress status updates, deliverable link submissions & feedback.',
-        steps: ['Move task IN_PROGRESS -> SUBMITTED', 'Submit GitHub/Vercel link & deliverable summary']
+        shortDesc: 'Assigned project tasks, deadlines, and deliverable submissions.',
+        steps: ['Update task status & submit deliverable URLs']
       }
     ] : []),
     {
@@ -445,90 +468,53 @@ export function getEmployeeNavigationGroups(counts = {}) {
  * Builds structured Client Portal navigation groups.
  */
 export function getCustomerNavigationGroups(counts = {}) {
-  const { ordersCount = 0, savedCount = 0 } = counts;
+  const { ordersCount = 0, unlockedProjectsCount = 0 } = counts;
   return [
     {
-      id: 'cust-consult',
-      title: '1. Consultancy & Active Work',
+      id: 'cust-workspace',
+      title: '1. Project Selection & Live Workspace',
       domain: 'delivery',
       items: [
         {
           id: 'consultancy',
-          label: 'Project Chat (₹1) / Consultancy (₹100)',
-          shortDesc: 'Start an entry project chat (₹1) or book full architectural consultancy (₹100) with requirements, support tickets, and direct chat.',
-          steps: ['Choose Entry Chat or Advanced Consultancy', 'Complete verified gateway payment to unlock chat & specs']
+          label: '1. Select Project & Pay ₹1',
+          shortDesc: 'Choose or describe your project and complete ₹1 onboarding verification to unlock your private Client Project Dashboard.',
+          steps: ['Select a project or enter your project title', 'Submit ₹1 UPI UTR reference to unlock live tracking']
         },
         {
-          id: 'lifecycle',
-          label: 'Enquiries, Milestones & Form 2',
-          shortDesc: 'Track your project quotes, unlock detailed technical specifications after advance verification, and approve completed builds.',
-          steps: ['Review admin quote', 'Submit detailed specs after advance payment and review delivery']
+          id: 'live-dashboard',
+          label: '2. Live Project Dashboard',
+          badge: unlockedProjectsCount > 0 ? String(unlockedProjectsCount) : null,
+          badgeTone: unlockedProjectsCount > 0 ? 'emerald' : 'neutral',
+          shortDesc: 'View your GitHub Repository link, daily progress updates posted by our team & Admin, live changes, and email summaries.',
+          steps: ['Open GitHub Repo URL set by Administrator', 'Follow daily work updates & live project changes']
         },
         {
           id: 'orders',
-          label: 'Active Projects & Orders',
+          label: 'Orders & Invoices',
           badge: String(ordersCount),
           badgeTone: 'neutral',
-          shortDesc: 'Full order history with payment verification status, UTR references, and delivery stage.',
-          steps: ['Track order settlement state', 'Inspect purchased templates and project contracts']
-        }
-      ]
-    },
-    {
-      id: 'cust-portal',
-      title: '2. AI Portal, Previews & Invoices',
-      domain: 'ai',
-      items: [
-        {
-          id: 'enterprise-portal',
-          label: 'Client Previews, Timeline & Invoices',
-          shortDesc: 'Open private staging previews, inspect your 16-stage timeline, sign versioned digital agreements, download PDF invoices & ask the AI Assistant.',
-          steps: ['Preview staging deployments with passcode', 'Approve agreements & download official PDF invoices']
-        },
-        {
-          id: 'ai-services',
-          label: 'My AI Services & Support',
-          shortDesc: 'Track custom AI automation/chatbot service subscriptions and dedicated AI deliverables.',
-          steps: ['Open active AI service order', 'Request revisions or support directly']
-        },
-        {
-          id: 'customer-success-os',
-          label: 'Maintenance SLA, Store & Alerts',
-          shortDesc: 'Manage post-launch AMC maintenance plans, domain renewal tracking, SaaS add-ons, CSAT feedback & email/SMS alert toggles.',
-          steps: ['Subscribe to monthly/annual SLA support', 'Configure notification delivery preferences']
+          shortDesc: 'Track verified orders, receipts, and project milestones.',
+          steps: ['Check order settlement status']
         }
       ]
     },
     {
       id: 'cust-account',
-      title: '3. Account & Direct Communication',
+      title: '2. Project Milestones & Account',
       domain: 'people',
       items: [
         {
-          id: 'recruitment-portal',
-          label: 'Career Application, Exams & Interview',
-          shortDesc: 'Complete your KARVAN employee registration, check Admin approval status, attend timed mock exams, watch the Founder Intro Video & join Live WebRTC interviews.',
-          steps: ['Submit or track your EMP application', 'Attend timed exams and join live video interview upon shortlist']
-        },
-        {
-          id: 'saved',
-          label: 'Saved Wishlist Designs',
-          badge: String(savedCount),
-          badgeTone: 'neutral',
-          shortDesc: 'Templates and live architecture concepts bookmarked for your upcoming project.',
-          steps: ['Revisit bookmarked designs', 'Start a project directly from any saved template']
-        },
-        {
-          id: 'messages',
-          label: 'Direct Developer Messages',
-          shortDesc: 'Communicate securely with Lead Architect Karthik C. about scope, milestones, and launch timelines.',
-          steps: ['Send follow-up questions anytime', 'Keep all decisions documented per project']
+          id: 'lifecycle',
+          label: 'Milestones & Deliverables',
+          shortDesc: 'Review formal quotations, approve builds, and inspect preview links.',
+          steps: ['Approve quotations and inspect staging links']
         },
         {
           id: 'profile',
-          label: 'My Account Profile',
-          shortDesc: 'View and update your verified name, company, phone, and OTP security details.',
-          steps: ['Update company or phone info', 'Keep OTP recovery contact current']
+          label: 'My Profile',
+          shortDesc: 'View and update your verified name, company, and phone number.',
+          steps: ['Keep contact details up to date']
         }
       ]
     }

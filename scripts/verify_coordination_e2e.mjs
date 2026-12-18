@@ -220,16 +220,16 @@ async function runTests() {
     assert.equal(exOpen.status, 200);
     assert.equal(exOpen.data.status, 'OPENED'); // Never COMPLETED automatically!
 
-    // Premature INTERVIEW_APPROVED before Exam Completed blocked (403)
-    const prematureInt = await reqJson(baseUrl, `/api/coordination/admin/applications/${app1Id}/stage`, {
+    // Direct INTERVIEW_APPROVED without mandatory exam succeeds (Founder grants 1-time interview directly)
+    const directIntApp = await reqJson(baseUrl, `/api/coordination/admin/applications/${app2Id}/stage`, {
       method: 'POST',
       cookie: adminCookie,
-      body: { stage: 'INTERVIEW_APPROVED', note: 'Before exam done' }
+      body: { stage: 'INTERVIEW_APPROVED', note: 'Direct 1-time interview access granted' }
     });
-    assert.equal(prematureInt.status, 403);
-    check('External exam opened (OPENED only) & interview approval blocked (403) until exam completed');
+    assert.equal(directIntApp.status, 200);
+    check('External exam opened (OPENED only) & direct 1-time interview approval works without exam barrier');
 
-    // 5. Interview Scheduling Gate enforcement (403 before approval)
+    // 5. Interview Scheduling Gate enforcement (403 for app1 before INTERVIEW_APPROVED)
     const unapprovedSchedule = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
       method: 'POST',
       cookie: adminCookie,
@@ -244,9 +244,9 @@ async function runTests() {
       }
     });
     assert.equal(unapprovedSchedule.status, 403);
-    check('Interview scheduling strictly blocked (403) until candidate is Exam Completed & Interview Approved');
+    check('Interview scheduling strictly blocked (403) until candidate has Interview Access approved');
 
-    // 6. Admin confirms Exam Results -> EXAM_COMPLETED, then approves both for interview
+    // 6. Admin confirms Exam Results -> EXAM_COMPLETED, then approves app1 for interview
     const confirmExam1 = await reqJson(baseUrl, '/api/coordination/admin/examinations', {
       method: 'POST',
       cookie: adminCookie,
@@ -266,13 +266,7 @@ async function runTests() {
       body: { stage: 'INTERVIEW_APPROVED', note: 'Passed external screening' }
     });
     assert.equal(ap1.status, 200);
-    const ap2 = await reqJson(baseUrl, `/api/coordination/admin/applications/${app2Id}/stage`, {
-      method: 'POST',
-      cookie: adminCookie,
-      body: { stage: 'INTERVIEW_APPROVED', note: 'Passed external screening' }
-    });
-    assert.equal(ap2.status, 200);
-    check('Admin confirmed external exam results & approved live interviews');
+    check('Admin confirmed external exam results & approved live interview for candidate 1');
 
     // 7. Date-first IST schedule (no URL yet) -> Publish link -> Candidate clicks Join -> Completed
     const sch1DateOnly = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
@@ -348,7 +342,7 @@ async function runTests() {
     });
     assert.equal(rem.status, 200);
 
-    // Candidate clicks Join Live Interview -> marks attended / INTERVIEW_COMPLETED, courses still locked!
+    // Candidate clicks Join Live Interview -> marks attended / INTERVIEW_COMPLETED, and second open is BLOCKED (1-time use)
     const joinIv = await reqJson(baseUrl, `/api/coordination/candidate/interviews/${sched1Id}/open`, {
       method: 'POST',
       cookie: cand1Cookie,
@@ -356,10 +350,19 @@ async function runTests() {
     });
     assert.equal(joinIv.status, 200);
     assert.equal(joinIv.data.workflowStage, 'INTERVIEW_COMPLETED');
+    assert.equal(joinIv.data.oneTimeUsed, true);
+
+    const secondJoinBlocked = await reqJson(baseUrl, `/api/coordination/candidate/interviews/${sched1Id}/open`, {
+      method: 'POST',
+      cookie: cand1Cookie,
+      body: {}
+    });
+    assert.equal(secondJoinBlocked.status, 403);
+
     const portalAfterJoin = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: cand1Cookie });
     assert.equal(portalAfterJoin.data.accessState.fullPortalUnlocked, false);
     assert.equal(portalAfterJoin.data.classes.length, 0);
-    check('Date-first IST schedule, link sharing, 409 conflict guard, candidate Join -> INTERVIEW_COMPLETED (courses still locked) passed');
+    check('Date-first IST schedule, link sharing, 409 conflict guard, 1-time link enforcement (2nd click 403) -> INTERVIEW_COMPLETED passed');
 
     // 8. Private 7-Category Evaluation -> SELECTED
 
@@ -502,6 +505,89 @@ async function runTests() {
     assert.ok(overviewFinal.data.emailOutbox.some((e) => e.delivery_status === 'FAILED'));
     assert.ok(overviewFinal.data.auditLogs.length >= 6);
     check(`Email outbox tracked SENT + FAILED delivery honestly & audit log recorded ${overviewFinal.data.auditLogs.length} actions`);
+
+    // 13. Founder Decision: Push to Training vs Direct Work & Client ₹1 Project + Daily Updates + Repo Sync
+    const pushTrain = await reqJson(baseUrl, `/api/coordination/admin/applications/${app2Id}/decision`, {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { decision: 'PUSH_TO_TRAINING', employeeId: 'TRN-808', department: 'Engineering', designation: 'Trainee Engineer' }
+    });
+    assert.equal(pushTrain.status, 200);
+    assert.equal(pushTrain.data.workflowStage, 'TRAINING');
+
+    const traineePortal = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: cand2Cookie });
+    assert.equal(traineePortal.data.accessState.trainingUnlocked, true);
+    assert.equal(traineePortal.data.accessState.workUnlocked, false);
+    assert.equal(traineePortal.data.tasks.length, 0); // Work & tasks remain locked in Training!
+
+    // Client ₹1 Project Selection -> UTR -> Verify -> Repo URL -> Employee Daily Update -> Admin Edit
+    const dbCli = getDb(TEST_DB_PATH);
+    const tNow = new Date().toISOString();
+    const tCli = crypto.randomBytes(16).toString('hex');
+    dbCli.prepare(`INSERT INTO users (id, name, email, password_hash, role, status, is_verified, created_at, updated_at) VALUES ('usr_cli_rupee', 'Meera Client', 'meera.client@example.com', 'hash_x', 'USER', 'Active', 1, ?, ?)`).run(tNow, tNow);
+    dbCli.prepare(`INSERT INTO sessions (token, user_id, email, name, role, created_at, expires_at) VALUES (?, 'usr_cli_rupee', 'meera.client@example.com', 'Meera Client', 'USER', ?, ?)`).run(tCli, tNow, Date.now() + 86_400_000);
+    const cliCookie = `kavron_session=${tCli}`;
+
+    const selPrj = await reqJson(baseUrl, '/api/coordination/client-projects/select', {
+      method: 'POST',
+      cookie: cliCookie,
+      body: { projectName: 'KAVRON Storefront Portal', projectCategory: 'E-Commerce Platform', projectBrief: 'Launch fast React shop' }
+    });
+    assert.equal(selPrj.status, 201);
+    const prjId = selPrj.data.project.id;
+    assert.equal(selPrj.data.project.rupeeUnlocked, false);
+
+    const utrRes = await reqJson(baseUrl, `/api/coordination/client-projects/${prjId}/submit-utr`, {
+      method: 'POST',
+      cookie: cliCookie,
+      body: { utrNumber: 'UTR420987654321' }
+    });
+    assert.equal(utrRes.status, 200);
+
+    const verifyRes = await reqJson(baseUrl, `/api/coordination/admin/client-projects/${prjId}/verify-rupee`, {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { decision: 'APPROVE', companyRepoUrl: 'https://github.com/karthikhruth11-hash/client-shop' }
+    });
+    assert.equal(verifyRes.status, 200);
+    assert.equal(verifyRes.data.project.rupeeUnlocked, true);
+
+    const assignPatch = await reqJson(baseUrl, `/api/coordination/admin/client-projects/${prjId}`, {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: { assignedEmployeeEmail: 'ananya.sharma@example.com', progressPercent: 30, adminInstructions: 'Repo live on main branch.' }
+    });
+    assert.equal(assignPatch.status, 200);
+
+    // Trainee blocked from posting daily project updates (403) while Direct-Hired Emp1 succeeds (201)
+    const traineeDailyBlock = await reqJson(baseUrl, `/api/coordination/employee/client-projects/${prjId}/daily-update`, {
+      method: 'POST',
+      cookie: cand2Cookie,
+      body: { summary: 'Unauthorized trainee update', progressPercent: 40 }
+    });
+    assert.equal(traineeDailyBlock.status, 403);
+
+    const empDailyPost = await reqJson(baseUrl, `/api/coordination/employee/client-projects/${prjId}/daily-update`, {
+      method: 'POST',
+      cookie: cand1Cookie,
+      body: { stageLabel: 'Checkout API', summary: 'Completed product catalog & UPI verification endpoint today.', progressPercent: 55 }
+    });
+    assert.equal(empDailyPost.status, 201);
+    const updId = empDailyPost.data.update.id;
+
+    // Admin edits update directly & client sees Repo + edited Daily Update
+    const adminEditUpd = await reqJson(baseUrl, `/api/coordination/admin/client-projects/${prjId}/daily-updates/${updId}`, {
+      method: 'PUT',
+      cookie: adminCookie,
+      body: { explanation: 'Completed product catalog, UPI endpoint & QA verified by Founder today.' }
+    });
+    assert.equal(adminEditUpd.status, 200);
+
+    const cliView = await reqJson(baseUrl, '/api/coordination/client-projects', { cookie: cliCookie });
+    assert.equal(cliView.status, 200);
+    assert.equal(cliView.data.projects[0].companyRepoUrl, 'https://github.com/karthikhruth11-hash/client-shop');
+    assert.ok(cliView.data.projects[0].dailyUpdates.some((u) => u.explanation.includes('QA verified by Founder today')));
+    check('Founder 3-way Training/Work split + Client ₹1 project unlock + Repo + Employee/Admin daily updates + Client email sync passed');
 
     console.log(`\nALL ${passed} COORDINATION E2E CHECKS PASSED SUCCESSFULLY!`);
   } finally {

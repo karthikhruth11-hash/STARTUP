@@ -13,6 +13,7 @@ import {
   adminManageExternalExams,
   adminManageTasks,
   adminNotifyClassInvite,
+  adminPostInterviewDecision,
   adminPublishAnnouncement,
   adminSavePrivateEvaluation,
   adminTransitionCandidateStage,
@@ -24,6 +25,17 @@ import {
   listAdminCoordinationApplications,
   listAdminExternalExams
 } from './coordinationDb.js';
+import {
+  adminDeleteDailyUpdate,
+  adminEditDailyUpdate,
+  adminUpdateClientProjectWorkspace,
+  adminVerifyRupeeProjectPayment,
+  clientSelectProjectAndCreateRupeeOrder,
+  clientSubmitRupeeUtr,
+  listClientProjectsForSession,
+  listEmployeeAssignedClientProjects,
+  postDailyProjectUpdate
+} from './clientProjectSyncDb.js';
 
 function sendJson(res, statusCode, data) {
   res.statusCode = statusCode;
@@ -121,6 +133,65 @@ export async function handleCoordinationRequest({
         return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
       }
       const result = await adminActivateEmployeeFromCandidate(session, decodeURIComponent(activateMatch[1]), body, dbPath, env, mailTransport);
+      return sendJson(res, result.ok ? 200 : (result.status || 400), { success: result.ok, ...result }), true;
+    }
+
+    const decisionMatch = pathname.match(/^\/api\/coordination\/admin\/applications\/([^/]+)\/decision$/);
+    if (decisionMatch && method === 'POST') {
+      let body = {};
+      try { body = parseJsonSafe(await readRawBody(req)); } catch {
+        return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
+      }
+      const result = await adminPostInterviewDecision(session, decodeURIComponent(decisionMatch[1]), body, dbPath, env, mailTransport);
+      return sendJson(res, result.ok ? 200 : (result.status || 400), { success: result.ok, ...result }), true;
+    }
+
+    if (pathname === '/api/coordination/admin/client-projects' && method === 'GET') {
+      const result = listClientProjectsForSession(session, dbPath, env);
+      return sendJson(res, result.ok ? 200 : (result.status || 403), { success: result.ok, ...result }), true;
+    }
+
+    const adminVerifyRupeeMatch = pathname.match(/^\/api\/coordination\/admin\/client-projects\/([^/]+)\/verify-rupee$/);
+    if (adminVerifyRupeeMatch && method === 'POST') {
+      let body = {};
+      try { body = parseJsonSafe(await readRawBody(req)); } catch {
+        return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
+      }
+      const result = await adminVerifyRupeeProjectPayment(session, decodeURIComponent(adminVerifyRupeeMatch[1]), body, dbPath, env, mailTransport);
+      return sendJson(res, result.ok ? 200 : (result.status || 400), { success: result.ok, ...result }), true;
+    }
+
+    const adminUpdEditMatch = pathname.match(/^\/api\/coordination\/admin\/client-projects\/([^/]+)\/daily-updates\/([^/]+)$/);
+    if (adminUpdEditMatch && (method === 'PUT' || method === 'PATCH')) {
+      let body = {};
+      try { body = parseJsonSafe(await readRawBody(req)); } catch {
+        return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
+      }
+      const result = adminEditDailyUpdate(decodeURIComponent(adminUpdEditMatch[1]), decodeURIComponent(adminUpdEditMatch[2]), session, body, dbPath, env);
+      return sendJson(res, result.ok ? 200 : (result.status || 400), { success: result.ok, ...result }), true;
+    }
+    if (adminUpdEditMatch && method === 'DELETE') {
+      const result = adminDeleteDailyUpdate(decodeURIComponent(adminUpdEditMatch[1]), decodeURIComponent(adminUpdEditMatch[2]), session, dbPath, env);
+      return sendJson(res, result.ok ? 200 : (result.status || 400), { success: result.ok, ...result }), true;
+    }
+
+    const adminUpdPostMatch = pathname.match(/^\/api\/coordination\/admin\/client-projects\/([^/]+)\/daily-updates$/);
+    if (adminUpdPostMatch && method === 'POST') {
+      let body = {};
+      try { body = parseJsonSafe(await readRawBody(req)); } catch {
+        return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
+      }
+      const result = await postDailyProjectUpdate(decodeURIComponent(adminUpdPostMatch[1]), session, body, dbPath, env, mailTransport);
+      return sendJson(res, result.ok ? 201 : (result.status || 400), { success: result.ok, ...result }), true;
+    }
+
+    const adminProjPatchMatch = pathname.match(/^\/api\/coordination\/admin\/client-projects\/([^/]+)$/);
+    if (adminProjPatchMatch && (method === 'PATCH' || method === 'PUT')) {
+      let body = {};
+      try { body = parseJsonSafe(await readRawBody(req)); } catch {
+        return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
+      }
+      const result = await adminUpdateClientProjectWorkspace(session, decodeURIComponent(adminProjPatchMatch[1]), body, dbPath, env, mailTransport);
       return sendJson(res, result.ok ? 200 : (result.status || 400), { success: result.ok, ...result }), true;
     }
 
@@ -288,6 +359,47 @@ export async function handleCoordinationRequest({
     }
     const updated = employeeUpdateTask(session, decodeURIComponent(taskUpdateMatch[1]), body, dbPath);
     return sendJson(res, updated.ok ? 200 : (updated.status || 400), { success: updated.ok, ...updated }), true;
+  }
+
+  // Client ₹1 Project Selection & Live Progress/Repo Sync Routes
+  if (pathname === '/api/coordination/client-projects' && method === 'GET') {
+    const result = listClientProjectsForSession(session, dbPath, env);
+    return sendJson(res, result.ok ? 200 : (result.status || 400), { success: result.ok, ...result }), true;
+  }
+
+  if (pathname === '/api/coordination/client-projects/select' && method === 'POST') {
+    let body = {};
+    try { body = parseJsonSafe(await readRawBody(req)); } catch {
+      return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
+    }
+    const result = await clientSelectProjectAndCreateRupeeOrder(session, body, dbPath, env, mailTransport);
+    return sendJson(res, result.ok ? 201 : (result.status || 400), { success: result.ok, ...result }), true;
+  }
+
+  const clientUtrMatch = pathname.match(/^\/api\/coordination\/client-projects\/([^/]+)\/submit-utr$/);
+  if (clientUtrMatch && method === 'POST') {
+    let body = {};
+    try { body = parseJsonSafe(await readRawBody(req)); } catch {
+      return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
+    }
+    const result = await clientSubmitRupeeUtr(session, decodeURIComponent(clientUtrMatch[1]), body, dbPath, env, mailTransport);
+    return sendJson(res, result.ok ? 200 : (result.status || 400), { success: result.ok, ...result }), true;
+  }
+
+  // Employee Daily Work Updates for Assigned Client Projects
+  if (pathname === '/api/coordination/employee/client-projects' && method === 'GET') {
+    const result = listEmployeeAssignedClientProjects(session, dbPath, env);
+    return sendJson(res, result.ok ? 200 : (result.status || 400), { success: result.ok, ...result }), true;
+  }
+
+  const empDailyMatch = pathname.match(/^\/api\/coordination\/employee\/client-projects\/([^/]+)\/daily-update$/);
+  if (empDailyMatch && method === 'POST') {
+    let body = {};
+    try { body = parseJsonSafe(await readRawBody(req)); } catch {
+      return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
+    }
+    const result = await postDailyProjectUpdate(decodeURIComponent(empDailyMatch[1]), session, body, dbPath, env, mailTransport);
+    return sendJson(res, result.ok ? 201 : (result.status || 400), { success: result.ok, ...result }), true;
   }
 
   return sendJson(res, 404, { success: false, error: 'Coordination endpoint not found.' }), true;

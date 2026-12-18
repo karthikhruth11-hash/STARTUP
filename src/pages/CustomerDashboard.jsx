@@ -38,10 +38,9 @@ import {
 } from '../utils/liveChatService';
 import ClientProjectLifecycle from '../components/lifecycle/ClientProjectLifecycle';
 import ClientAiServicesPanel from '../components/ai-studio/ClientAiServicesPanel';
-import ClientConsultancyHub from '../components/lifecycle/ClientConsultancyHub';
+import ClientProjectWorkspace from '../components/lifecycle/ClientProjectWorkspace';
 import EnterpriseClientHub from '../components/enterprise/EnterpriseClientHub';
 import CustomerSuccessOs from '../components/os/CustomerSuccessOs';
-import CandidatePortalPage from './CandidatePortalPage';
 import WorkspaceShell from '../components/workspace/WorkspaceShell';
 import { getCustomerNavigationGroups } from '../config/workspaceNavigation';
 import { LuxuryScoreGauge, LuxuryBarChart } from '../components/charts/PremiumCharts';
@@ -69,7 +68,8 @@ export default function CustomerDashboard() {
   );
   const displayOrders = userOrders;
 
-  const [activeTab, setActiveTab] = useState('consultancy'); // 'consultancy', 'lifecycle', 'ai-services', 'orders', 'saved', 'messages', 'profile'
+  const [activeTab, setActiveTab] = useState('consultancy'); // 'consultancy', 'live-dashboard', 'orders', 'lifecycle', 'profile'
+  const [unlockedProjectsCount, setUnlockedProjectsCount] = useState(0);
   const [selectedOrder, setSelectedOrder] = useState(displayOrders[0] || null);
   const [profileName, setProfileName] = useState(() => currentUser?.name || '');
   const [profilePhone, setProfilePhone] = useState(() => currentUser?.phone || '');
@@ -77,10 +77,7 @@ export default function CustomerDashboard() {
   const [profileNotice, setProfileNotice] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
-  const [chatMessages, setChatMessages] = useState(() => [
-    { sender: 'developer', text: `Hello ${currentUser?.name || 'Client'}! I am reviewing your requirements. The design tokens and interactive layout are advancing smoothly according to milestone specs.`, time: '10:30 AM' },
-    { sender: 'client', text: 'Thank you! Looking forward to reviewing the staging link.', time: '11:15 AM' }
-  ]);
+  const [chatMessages, setChatMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
 
   // Direct Cellular Phone Call to Client's Mobile SIM
@@ -349,25 +346,23 @@ export default function CustomerDashboard() {
         )}
 
         <WorkspaceShell
-          groups={getCustomerNavigationGroups({ ordersCount: displayOrders.length, savedCount: savedTemplates.length })}
+          groups={getCustomerNavigationGroups({ ordersCount: displayOrders.length, unlockedProjectsCount })}
           activeId={activeTab}
           onSelect={setActiveTab}
           quickSummary={
             <div className="kav-ent-kpi-strip">
               <div className="kav-ent-kpi-pill">
-                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Active Projects</div>
+                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Live Project Dashboards</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{unlockedProjectsCount} Unlocked</div>
+                <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>Repo &amp; daily updates ready</div>
+              </div>
+              <div className="kav-ent-kpi-pill">
+                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Active Orders</div>
                 <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{displayOrders.length} Builds</div>
                 <div style={{ fontSize: '0.72rem', color: '#38bdf8', marginTop: '0.15rem' }}>Isolated to your verified email</div>
               </div>
               <div className="kav-ent-kpi-pill">
-                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Contracted Value</div>
-                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>
-                  ₹{displayOrders.reduce((acc, o) => acc + Number(o.totalAmountInr || Math.round(Number(o.totalAmount || 0) * 85)), 0).toLocaleString('en-IN')}
-                </div>
-                <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>Full source ownership</div>
-              </div>
-              <div className="kav-ent-kpi-pill">
-                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Payment Status</div>
+                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Verified Payments</div>
                 <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>
                   {displayOrders.filter((o) => o.paymentStatus === 'verified').length} Verified
                 </div>
@@ -375,33 +370,32 @@ export default function CustomerDashboard() {
                   {displayOrders.filter((o) => o.paymentStatus !== 'verified').length} pending confirmation
                 </div>
               </div>
-              <div className="kav-ent-kpi-pill">
-                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Saved Designs</div>
-                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{savedTemplates.length} Bookmarked</div>
-                <div style={{ fontSize: '0.72rem', color: '#a78bfa', marginTop: '0.15rem' }}>Ready to commission anytime</div>
-              </div>
             </div>
           }
         >
 
-        {/* TAB 0A: ENTRY CONSULTANCY (₹1 / ₹100) & SUPPORT (MODULE 1 & 2) */}
-        {activeTab === 'consultancy' && <ClientConsultancyHub currentUser={currentUser} projects={displayOrders} />}
-
-        {/* TAB 0C: ENTERPRISE CLIENT PORTAL (AI ASSISTANT, PREVIEWS, TIMELINE, AGREEMENTS, INVOICES) */}
-        {activeTab === 'enterprise-portal' && <EnterpriseClientHub projects={displayOrders} />}
-
-        {/* TAB 0D: CUSTOMER SUCCESS, MAINTENANCE & DIGITAL STORE */}
-        {activeTab === 'customer-success-os' && <CustomerSuccessOs />}
-
-        {/* TAB 0: CLIENT PROJECT LIFECYCLE */}
-        {activeTab === 'lifecycle' && <ClientProjectLifecycle currentUser={currentUser} />}
-
-        {/* TAB 0E: FULL EMPLOYEE APPLICATION, MOCK EXAMS & LIVE INTERVIEW PORTAL */}
-        {activeTab === 'recruitment-portal' && (
-          <CandidatePortalPage onNavigate={(path) => navigateTo(String(path || '').replace(/^\//, ''))} />
+        {/* TAB 1: SELECT PROJECT & PAY ₹1 TO UNLOCK */}
+        {activeTab === 'consultancy' && (
+          <ClientProjectWorkspace
+            mode="select"
+            onSwitchMode={setActiveTab}
+            onCountChange={setUnlockedProjectsCount}
+          />
         )}
 
-        {/* TAB 0B: MY AI SERVICES (MODULE 22) */}
+        {/* TAB 2: DEDICATED LIVE PROJECT DASHBOARD (GITHUB REPO & DAILY UPDATES) */}
+        {activeTab === 'live-dashboard' && (
+          <ClientProjectWorkspace
+            mode="dashboard"
+            onSwitchMode={setActiveTab}
+            onCountChange={setUnlockedProjectsCount}
+          />
+        )}
+
+        {/* LEGACY FALLBACK IF DEEP-LINKED */}
+        {activeTab === 'enterprise-portal' && <EnterpriseClientHub projects={displayOrders} />}
+        {activeTab === 'customer-success-os' && <CustomerSuccessOs />}
+        {activeTab === 'lifecycle' && <ClientProjectLifecycle currentUser={currentUser} />}
         {activeTab === 'ai-services' && <ClientAiServicesPanel currentUser={currentUser} />}
 
         {/* TAB 1: ACTIVE PROJECTS & ORDERS */}

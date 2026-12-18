@@ -67,6 +67,10 @@ export default function EmployeeDashboard() {
   const [deliverableFiles, setDeliverableFiles] = useState([]);
   const [saving, setSaving] = useState(false);
 
+  // Daily client project updates state
+  const [clientProjects, setClientProjects] = useState([]);
+  const [dailyForm, setDailyForm] = useState({ projectId: '', stageLabel: '', summary: '', progressPercent: 25, previewUrl: '' });
+
   // Task submission state
   const [taskSubmissions, setTaskSubmissions] = useState({});
 
@@ -79,11 +83,12 @@ export default function EmployeeDashboard() {
 
   const loadWorkspace = useCallback(async () => {
     try {
-      const [overviewRes, coordRes, prjRes, payRes] = await Promise.all([
+      const [overviewRes, coordRes, prjRes, payRes, cliPrjRes] = await Promise.all([
         apiRequest('/api/employee/portal-overview').catch(() => null),
         apiRequest('/api/coordination/employee/portal').catch(() => null),
         apiRequest('/api/lifecycle/projects').catch(() => ({ projects: [] })),
-        apiRequest('/api/lifecycle/payouts').catch(() => ({ payouts: [] }))
+        apiRequest('/api/lifecycle/payouts').catch(() => ({ payouts: [] })),
+        apiRequest('/api/coordination/employee/client-projects').catch(() => ({ projects: [] }))
       ]);
       if (overviewRes?.ok) {
         setPortal(overviewRes);
@@ -101,6 +106,15 @@ export default function EmployeeDashboard() {
       }
       if (coordRes?.ok) {
         setCoord(coordRes);
+      }
+      const assignedList = Array.isArray(cliPrjRes?.projects) ? cliPrjRes.projects : [];
+      setClientProjects(assignedList);
+      if (assignedList.length > 0) {
+        setDailyForm((prev) => ({
+          ...prev,
+          projectId: prev.projectId && assignedList.some((x) => x.id === prev.projectId) ? prev.projectId : assignedList[0].id,
+          progressPercent: prev.projectId ? prev.progressPercent : Number(assignedList[0].progressPercent || 25)
+        }));
       }
       const list = prjRes?.projects || [];
       setProjects(list);
@@ -144,23 +158,55 @@ export default function EmployeeDashboard() {
   const coordUser = coord?.user || {};
   const accessState = coord?.accessState || portal?.accessState || {
     fullPortalUnlocked: roleUpper === 'ADMIN',
+    trainingUnlocked: roleUpper === 'ADMIN',
+    workUnlocked: roleUpper === 'ADMIN',
     applicationApprovedForExam: roleUpper === 'ADMIN',
     interviewAccessUnlocked: roleUpper === 'ADMIN'
   };
-  const fullPortalUnlocked = Boolean(accessState.fullPortalUnlocked);
-  const examUnlocked = Boolean(accessState.applicationApprovedForExam || fullPortalUnlocked);
-  const interviewUnlocked = Boolean(accessState.interviewAccessUnlocked || fullPortalUnlocked);
+  const workUnlocked = Boolean(accessState.workUnlocked ?? accessState.fullPortalUnlocked);
+  const fullPortalUnlocked = workUnlocked;
+  const trainingUnlocked = Boolean(accessState.trainingUnlocked || workUnlocked);
+  const examUnlocked = Boolean(accessState.applicationApprovedForExam || workUnlocked);
+  const interviewUnlocked = Boolean(accessState.interviewAccessUnlocked || workUnlocked);
 
   const application = coord?.application || null;
   const appHistory = coord?.history || [];
   const externalExams = examUnlocked ? (coord?.externalExams || []) : [];
   const interviews = interviewUnlocked ? (coord?.interviews || []) : [];
-  const classes = fullPortalUnlocked ? ((coord?.classes && coord.classes.length > 0) ? coord.classes : (portal?.training?.classes || [])) : [];
-  const materials = fullPortalUnlocked ? ((coord?.materials && coord.materials.length > 0) ? coord.materials : (portal?.training?.sources || [])) : [];
-  const tasks = fullPortalUnlocked ? (coord?.tasks || []) : [];
-  const announcements = fullPortalUnlocked ? (coord?.announcements || []) : [];
+  const classes = trainingUnlocked ? ((coord?.classes && coord.classes.length > 0) ? coord.classes : (portal?.training?.classes || [])) : [];
+  const materials = trainingUnlocked ? ((coord?.materials && coord.materials.length > 0) ? coord.materials : (portal?.training?.sources || [])) : [];
+  const tasks = workUnlocked ? (coord?.tasks || []) : [];
+  const announcements = workUnlocked ? (coord?.announcements || []) : [];
   const notifications = (coord?.notifications && coord.notifications.length > 0) ? coord.notifications : (portal?.notifications || []);
-  const activeProject = fullPortalUnlocked ? (projects.find((p) => p.id === selectedId) || projects[0] || null) : null;
+  const activeProject = workUnlocked ? (projects.find((p) => p.id === selectedId) || projects[0] || null) : null;
+
+  const handlePostDailyWorkUpdate = async (e) => {
+    e.preventDefault();
+    if (!dailyForm.projectId) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await apiRequest(`/api/coordination/employee/client-projects/${encodeURIComponent(dailyForm.projectId)}/daily-update`, {
+        method: 'POST',
+        body: JSON.stringify({
+          stageLabel: dailyForm.stageLabel || `Daily Update • ${new Date().toISOString().slice(0, 10)}`,
+          explanation: dailyForm.summary,
+          progressPercent: Number(dailyForm.progressPercent),
+          previewUrl: dailyForm.previewUrl
+        })
+      });
+      if (res?.success) {
+        setNotice(`✓ Daily update submitted & synced to Client Dashboard${res.emailSent ? ' (Email sent to client)' : ''}.`);
+        setDailyForm((prev) => ({ ...prev, stageLabel: '', summary: '', previewUrl: '' }));
+        await loadWorkspace();
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to post daily project update.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleOpenExternalExam = async (ex) => {
     setError('');
@@ -436,7 +482,7 @@ export default function EmployeeDashboard() {
         ) : (
           <WorkspaceShell
             groups={getEmployeeNavigationGroups({
-              projectsCount: projects.length,
+              projectsCount: projects.length + clientProjects.length,
               payoutsCount: payouts.length,
               examsCount: externalExams.length,
               classesCount: classes.length,
@@ -448,36 +494,40 @@ export default function EmployeeDashboard() {
             activeId={tab}
             onSelect={setTab}
             quickSummary={
-              fullPortalUnlocked ? (
+              workUnlocked ? (
                 <div className="kav-ent-kpi-strip">
+                  <div className="kav-ent-kpi-pill">
+                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Assigned Client Projects</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{clientProjects.length} Active</div>
+                    <div style={{ fontSize: '0.72rem', color: '#38bdf8', marginTop: '0.15rem' }}>Post daily progress updates</div>
+                  </div>
                   <div className="kav-ent-kpi-pill">
                     <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Zoom Training</div>
                     <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{classes.filter((c) => c.status !== 'CANCELLED').length} Sessions</div>
-                    <div style={{ fontSize: '0.72rem', color: '#38bdf8', marginTop: '0.15rem' }}>Founder-led live training</div>
+                    <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>Founder-led live training</div>
                   </div>
                   <div className="kav-ent-kpi-pill">
                     <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Assigned Tasks</div>
                     <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{tasks.filter((t) => t.status !== 'COMPLETED').length} Pending</div>
-                    <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>{tasks.filter((t) => t.status === 'COMPLETED').length} verified completed</div>
+                    <div style={{ fontSize: '0.72rem', color: '#fbbf24', marginTop: '0.15rem' }}>{tasks.filter((t) => t.status === 'COMPLETED').length} verified completed</div>
                   </div>
-                  <div className="kav-ent-kpi-pill">
-                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>External Exams</div>
-                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{externalExams.length} Assigned</div>
-                    <div style={{ fontSize: '0.72rem', color: '#fbbf24', marginTop: '0.15rem' }}>{externalExams.filter((e) => e.status === 'COMPLETED').length} confirmed results</div>
+                </div>
+              ) : trainingUnlocked ? (
+                <div className="kav-ent-card-soft" style={{ borderColor: 'rgba(16, 185, 129, 0.4)' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <Video size={14} /> Training Track Active — Live Zoom Classes &amp; Study Materials Unlocked
                   </div>
-                  <div className="kav-ent-kpi-pill">
-                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Client Builds</div>
-                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{projects.length} Active</div>
-                    <div style={{ fontSize: '0.72rem', color: '#a78bfa', marginTop: '0.15rem' }}>{interviews.length} scheduled IST interviews</div>
+                  <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '0.3rem' }}>
+                    Open <strong>My Training</strong> to attend Zoom classes taught by Karthik C. Client project work &amp; daily updates unlock once Administrator promotes you after training.
                   </div>
                 </div>
               ) : (
                 <div className="kav-ent-card-soft" style={{ borderColor: 'rgba(245, 158, 11, 0.35)' }}>
                   <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                    <Lock size={14} /> Direct Course &amp; Portal Access Restricted Until Final Selection
+                    <Lock size={14} /> Account Under Review — 1-Time Interview &amp; Approval Required
                   </div>
                   <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '0.3rem' }}>
-                    Current Stage: <strong>{String(accessState.workflowStage || 'PENDING_REVIEW').replace(/_/g, ' ')}</strong> — Courses, Zoom classes, study materials, and engineering workspaces remain hidden until Administrator approves your application -&gt; confirms your exam -&gt; schedules &amp; completes your live interview -&gt; marks you Selected.
+                    Current Stage: <strong>{String(accessState.workflowStage || 'PENDING_REVIEW').replace(/_/g, ' ')}</strong> — Once Administrator reviews your profile, you receive a 1-time interview link. Based on your interview, Administrator decides: Direct Work, Training Track, or Reject.
                   </div>
                 </div>
               )
@@ -709,9 +759,11 @@ export default function EmployeeDashboard() {
                           <div style={{ fontSize: '0.75rem', color: '#93c5fd', marginTop: '0.2rem' }}>{iv.meeting_platform} • Status: {iv.status}</div>
                           {iv.invitation_message && <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '0.2rem' }}>{iv.invitation_message}</div>}
                         </div>
-                        {iv.external_meeting_url && ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) ? (
+                        {iv.opened_at ? (
+                          <EnterpriseBadge tone="emerald">One-Time Interview Link Used — Awaiting Founder Decision</EnterpriseBadge>
+                        ) : iv.external_meeting_url && ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) ? (
                           <button type="button" disabled={saving} onClick={() => handleJoinLiveInterview(iv)} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.78rem' }}>
-                            <Video size={14} /> {saving ? 'Opening...' : 'Join Live Interview'}
+                            <Video size={14} /> {saving ? 'Opening...' : 'Join 1-Time Live Interview'}
                           </button>
                         ) : ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) ? (
                           <EnterpriseBadge tone="amber">Date Shared — Live Link Coming on Interview Date</EnterpriseBadge>
@@ -724,9 +776,9 @@ export default function EmployeeDashboard() {
             )}
 
             {/* 6. MY TRAINING (ZOOM CLASSES & STUDY MATERIALS) */}
-            {tab === 'training' && (!fullPortalUnlocked ? (
+            {tab === 'training' && (!trainingUnlocked ? (
               <EnterpriseCard title="Training & Courses Locked">
-                <EnterpriseEmptyState icon={Lock} title="Courses Unlock After Selection" description="Complete your examination and live interview selection first." />
+                <EnterpriseEmptyState icon={Lock} title="Training Unlocks After Interview Decision" description="Attend your scheduled 1-time interview. Administrator will unlock Training or Direct Work after review." />
               </EnterpriseCard>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
@@ -779,6 +831,101 @@ export default function EmployeeDashboard() {
                 </EnterpriseCard>
               </div>
             ))}
+
+            {/* 6B. DAILY PROJECT UPDATES (ASSIGNED CLIENT PROJECTS) */}
+            {tab === 'daily-work' && (
+              !workUnlocked ? (
+                <EnterpriseCard title="Project Work Locked">
+                  <EnterpriseEmptyState icon={Lock} title="Full Work Access Locked" description="Work access unlocks only when Administrator accepts you directly or promotes you from Training." />
+                </EnterpriseCard>
+              ) : clientProjects.length === 0 ? (
+                <EnterpriseCard title="Daily Project Updates">
+                  <EnterpriseEmptyState icon={Briefcase} title="No Assigned Client Projects Yet" description="When Administrator assigns a verified client project to your email, you can post daily updates and view its GitHub Repository here." />
+                </EnterpriseCard>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+                  <EnterpriseCard title="Post Today's Daily Project Update" subtitle="Your summary updates the client's live dashboard immediately and emails them.">
+                    <form onSubmit={handlePostDailyWorkUpdate} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.8rem' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.78rem', color: '#94a3b8', marginBottom: '0.3rem' }}>Assigned Client Project</label>
+                        <select
+                          className="kav-ent-select"
+                          value={dailyForm.projectId}
+                          onChange={(e) => {
+                            const found = clientProjects.find((x) => x.id === e.target.value);
+                            setDailyForm((prev) => ({
+                              ...prev,
+                              projectId: e.target.value,
+                              progressPercent: found ? Number(found.progressPercent || 25) : prev.progressPercent
+                            }));
+                          }}
+                        >
+                          {clientProjects.map((cp) => (
+                            <option key={cp.id} value={cp.id}>{cp.projectName} ({cp.progressPercent}%)</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.78rem', color: '#94a3b8', marginBottom: '0.3rem' }}>Milestone / Focus Today</label>
+                        <input
+                          className="kav-ent-input"
+                          placeholder="e.g. Built Dashboard & API Integration"
+                          value={dailyForm.stageLabel}
+                          onChange={(e) => setDailyForm((p) => ({ ...p, stageLabel: e.target.value }))}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.78rem', color: '#94a3b8', marginBottom: '0.3rem' }}>Progress ({dailyForm.progressPercent}%)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          className="kav-ent-input"
+                          value={dailyForm.progressPercent}
+                          onChange={(e) => setDailyForm((p) => ({ ...p, progressPercent: Number(e.target.value) }))}
+                        />
+                      </div>
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <label style={{ display: 'block', fontSize: '0.78rem', color: '#94a3b8', marginBottom: '0.3rem' }}>What I Completed Today *</label>
+                        <textarea
+                          rows={3}
+                          required
+                          className="kav-ent-textarea"
+                          placeholder="Describe completed features, commits, or fixes today..."
+                          value={dailyForm.summary}
+                          onChange={(e) => setDailyForm((p) => ({ ...p, summary: e.target.value }))}
+                        />
+                      </div>
+                      <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+                        <button type="submit" disabled={saving} className="kav-ent-btn kav-ent-btn-primary">
+                          <Send size={14} /> {saving ? 'Publishing...' : 'Publish Daily Update'}
+                        </button>
+                      </div>
+                    </form>
+                  </EnterpriseCard>
+
+                  <EnterpriseCard title={`Assigned Client Projects (${clientProjects.length})`}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                      {clientProjects.map((cp) => (
+                        <div key={cp.id} className="kav-ent-card-soft" style={{ padding: '0.9rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <div>
+                              <strong style={{ color: '#fff', fontSize: '0.95rem' }}>{cp.projectName}</strong>
+                              <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>{cp.projectCategory} • Progress: {cp.progressPercent}%</div>
+                            </div>
+                            {cp.companyRepoUrl && (
+                              <a href={cp.companyRepoUrl} target="_blank" rel="noreferrer" className="kav-ent-btn kav-ent-btn-secondary" style={{ fontSize: '0.75rem', textDecoration: 'none' }}>
+                                <ExternalLink size={12} /> Open Repository
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </EnterpriseCard>
+                </div>
+              )
+            )}
 
             {/* 7. MY TASKS */}
             {tab === 'tasks' && (!fullPortalUnlocked ? (

@@ -90,6 +90,7 @@ import AdminRecruitmentCenter from '../components/recruitment/AdminRecruitmentCe
 import AdminTrainingAcademy from '../components/training/AdminTrainingAcademy';
 import AdminEmployeesEnterprisePanel from '../components/training/AdminEmployeesEnterprisePanel';
 import AdminAutomationHub from '../components/os/AdminAutomationHub';
+import AdminClientProjectsSyncPanel from '../components/lifecycle/AdminClientProjectsSyncPanel';
 
 export default function AdminDashboard() {
   const { 
@@ -2612,6 +2613,12 @@ export default function AdminDashboard() {
             SECTION: STAFF & WORKER APPROVALS DESK + FULL RECRUITMENT OS
            ============================================================ */}
         {adminSection === 'recruitment-system' && <AdminRecruitmentCenter />}
+
+        {adminSection === 'client-projects-sync' && (
+          <AdminClientProjectsSyncPanel
+            activeEmployees={(registeredUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'EMPLOYEE' && String(u.status || '').toUpperCase() === 'ACTIVE')}
+          />
+        )}
 
         {adminSection === 'training-academy' && <AdminTrainingAcademy />}
 

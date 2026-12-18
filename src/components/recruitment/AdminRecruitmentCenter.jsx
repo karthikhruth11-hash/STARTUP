@@ -193,19 +193,31 @@ export default function AdminRecruitmentCenter() {
     }
   };
 
-  const handleActivateEmployee = async (appId) => {
+  const handleFounderDecision = async (appId, decision) => {
     setError('');
     setNotice('');
     setBusy(true);
     try {
-      const res = await apiRequest(`/api/coordination/admin/applications/${encodeURIComponent(appId)}/activate`, {
+      const res = await apiRequest(`/api/coordination/admin/applications/${encodeURIComponent(appId)}/decision`, {
         method: 'POST',
-        body: JSON.stringify(activateForm)
+        body: JSON.stringify({
+          decision,
+          ...activateForm,
+          note: stageNote,
+          rejectionReason: decision === 'REJECT' ? (rejectReason || stageNote) : ''
+        })
       });
-      setNotice(`Candidate converted in-place to Official Employee ${res.employeeId} (${res.designation}, ${res.department}).`);
+      setStageNote('');
+      setRejectReason('');
+      const label = decision === 'DIRECT_EMPLOY' || decision === 'PROMOTE_TO_WORK'
+        ? `Work Access Unlocked (${res.employeeId || 'HIRED'})`
+        : decision === 'PUSH_TO_TRAINING'
+          ? `Assigned to Zoom Training Track (${res.employeeId || 'TRAINING'})`
+          : 'Application Rejected';
+      setNotice(`Founder Decision Saved: ${label}.`);
       await loadAll();
     } catch (err) {
-      setError(err.message || 'Failed to activate employee account.');
+      setError(err.message || 'Failed to save decision.');
     } finally {
       setBusy(false);
     }
@@ -503,9 +515,12 @@ export default function AdminRecruitmentCenter() {
                     onChange={(e) => setStageNote(e.target.value)}
                   />
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
-                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SHORTLISTED')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.73rem' }}>1. Approve &amp; Shortlist (Unlock Exam)</button>
-                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'INTERVIEW_APPROVED')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.73rem' }}>2. Approve for Live Interview</button>
-                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SELECTED')} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.73rem' }}>3. Mark Selected</button>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'INTERVIEW_APPROVED')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.73rem' }}>
+                      1. Approve &amp; Grant 1-Time Interview Access
+                    </button>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SHORTLISTED')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.73rem' }}>
+                      Optional: Assign Exam Link
+                    </button>
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                     <input
@@ -514,21 +529,21 @@ export default function AdminRecruitmentCenter() {
                       value={rejectReason}
                       onChange={(e) => setRejectReason(e.target.value)}
                     />
-                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'REJECTED')} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.73rem', whiteSpace: 'nowrap' }}>
-                      Reject Application
+                    <button disabled={busy} type="button" onClick={() => handleFounderDecision(selectedApp.id, 'REJECT')} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.73rem', whiteSpace: 'nowrap' }}>
+                      Reject Candidate
                     </button>
                   </div>
                 </div>
 
-                {/* Single-Account Candidate -> Employee Activation (ONLY after interview completed or selected) */}
-                {['INTERVIEW_COMPLETED', 'SELECTED'].includes(selectedApp.workflowStage) && (
+                {/* Founder Post-Interview 3-Way Decision: Direct Employ | Push to Training | Promote to Work | Reject */}
+                {['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'TRAINING', 'SELECTED'].includes(selectedApp.workflowStage) && (
                   <div className="kav-ent-card-soft" style={{ borderColor: 'rgba(16, 185, 129, 0.35)' }}>
                     <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#6ee7b7', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <UserCheck size={15} /> Final Approval: Activate Official KAVRON Employee Account (Single-Account Upgrade)
+                      <UserCheck size={15} /> Founder Decision After Interview (Direct Work vs Training vs Reject)
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.55rem' }}>
                       <EnterpriseField label="Employee ID (optional auto)">
-                        <input className="kav-ent-input" placeholder="e.g. EMP-1042" value={activateForm.employeeId} onChange={(e) => setActivateForm((p) => ({ ...p, employeeId: e.target.value }))} />
+                        <input className="kav-ent-input" placeholder="e.g. KAV-WRK-104" value={activateForm.employeeId} onChange={(e) => setActivateForm((p) => ({ ...p, employeeId: e.target.value }))} />
                       </EnterpriseField>
                       <EnterpriseField label="Department">
                         <input className="kav-ent-input" value={activateForm.department} onChange={(e) => setActivateForm((p) => ({ ...p, department: e.target.value }))} />
@@ -540,15 +555,40 @@ export default function AdminRecruitmentCenter() {
                         <input type="date" className="kav-ent-input" value={activateForm.joiningDate} onChange={(e) => setActivateForm((p) => ({ ...p, joiningDate: e.target.value }))} />
                       </EnterpriseField>
                     </div>
-                    <button
-                      disabled={busy}
-                      type="button"
-                      onClick={() => handleActivateEmployee(selectedApp.id)}
-                      className="kav-ent-btn kav-ent-btn-emerald"
-                      style={{ marginTop: '0.75rem', fontSize: '0.78rem' }}
-                    >
-                      <UserCheck size={14} /> Activate Official Employee Account & Send Welcome Email
-                    </button>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', marginTop: '0.75rem' }}>
+                      {selectedApp.workflowStage === 'TRAINING' ? (
+                        <button
+                          disabled={busy}
+                          type="button"
+                          onClick={() => handleFounderDecision(selectedApp.id, 'PROMOTE_TO_WORK')}
+                          className="kav-ent-btn kav-ent-btn-emerald"
+                          style={{ fontSize: '0.78rem' }}
+                        >
+                          <UserCheck size={14} /> Promote Trainee to Work (Full Access)
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            disabled={busy}
+                            type="button"
+                            onClick={() => handleFounderDecision(selectedApp.id, 'DIRECT_EMPLOY')}
+                            className="kav-ent-btn kav-ent-btn-emerald"
+                            style={{ fontSize: '0.78rem' }}
+                          >
+                            <UserCheck size={14} /> Accept Directly to Work (Skip Training)
+                          </button>
+                          <button
+                            disabled={busy}
+                            type="button"
+                            onClick={() => handleFounderDecision(selectedApp.id, 'PUSH_TO_TRAINING')}
+                            className="kav-ent-btn kav-ent-btn-primary"
+                            style={{ fontSize: '0.78rem' }}
+                          >
+                            Push to Training (Zoom &amp; Materials Only)
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 )}
 
