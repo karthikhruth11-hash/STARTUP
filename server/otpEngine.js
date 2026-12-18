@@ -4,12 +4,12 @@ import {
   createSessionForUser,
   getAuthorizedAdminEmail,
   getDb,
-  getOrCreateAppSecret,
   isAuthorizedAdminEmail,
   logAudit,
   resolveEffectiveRole,
   serializeUser
 } from './db.js';
+import { resolveOtpHmacSecret, signTokenPayload, verifySignedTokenPayload } from './cryptoUtils.js';
 import { BUSINESS_CONFIG } from '../src/config/businessConfig.js';
 
 export const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes strict validity
@@ -431,7 +431,7 @@ export async function requestEmailOtpChallenge({
     }
   }
 
-  const secret = String(env.OTP_HASH_SECRET || '').trim() || getOrCreateAppSecret('otp_hmac_secret', dbPath);
+  const secret = resolveOtpHmacSecret(env, dbPath);
   const challengeId = `otp_${crypto.randomUUID()}`;
   const salt = crypto.randomBytes(16).toString('hex');
   const otp = crypto.randomInt(100000, 1000000).toString();
@@ -497,10 +497,22 @@ export async function requestEmailOtpChallenge({
   db.prepare(`UPDATE otp_challenges SET delivery_provider = ?, delivery_status = 'sent' WHERE id = ?`).run(delivery.provider, challengeId);
   logAudit(db, cleanEmail, 'OTP_SENT', `Dispatched 6-digit OTP (${canonicalPurpose}) via ${delivery.provider}`);
 
+  const challengeToken = signTokenPayload(secret, {
+    v: 1,
+    id: challengeId,
+    email: cleanEmail,
+    purpose: canonicalPurpose,
+    userName: displayName,
+    salt,
+    expiresAt,
+    sig: otpHash
+  });
+
   return {
     ok: true,
     status: 200,
     challengeId,
+    challengeToken,
     expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
     cooldownSeconds: Math.floor(RESEND_COOLDOWN_MS / 1000),
     message:
@@ -514,6 +526,7 @@ export function verifyEmailOtpChallenge({
   email,
   otp,
   purpose = 'login',
+  challengeToken = '',
   ipAddress = '127.0.0.1',
   priorToken = '',
   env = process.env,
@@ -540,17 +553,48 @@ export function verifyEmailOtpChallenge({
   }
 
   const now = Date.now();
-  const secret = String(env.OTP_HASH_SECRET || '').trim() || getOrCreateAppSecret('otp_hmac_secret', dbPath);
+  const secret = resolveOtpHmacSecret(env, dbPath);
 
   db.exec('BEGIN IMMEDIATE');
   try {
-    const challenge = db.prepare(`
+    let challenge = db.prepare(`
       SELECT *
       FROM otp_challenges
       WHERE LOWER(email) = ? AND purpose = ? AND status = 'pending'
       ORDER BY last_sent_at DESC
       LIMIT 1
     `).get(cleanEmail, canonicalPurpose);
+
+    // Serverless cross-container fallback: hydrate & verify from signed HMAC challengeToken if local SQLite row is absent
+    if (!challenge && challengeToken) {
+      const signed = verifySignedTokenPayload(secret, challengeToken);
+      if (signed && signed.email === cleanEmail && signed.purpose === canonicalPurpose && signed.id && signed.salt && signed.sig) {
+        const existingSameId = db.prepare(`SELECT * FROM otp_challenges WHERE id = ?`).get(signed.id);
+        if (!existingSameId) {
+          db.prepare(`
+            INSERT INTO otp_challenges (
+              id, email, purpose, user_name, otp_hash, salt, expires_at, attempts, max_attempts,
+              last_sent_at, status, delivery_provider, delivery_status, ip_address, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'pending', 'signed_token', 'sent', ?, ?)
+          `).run(
+            signed.id,
+            cleanEmail,
+            canonicalPurpose,
+            String(signed.userName || 'Client'),
+            signed.sig,
+            signed.salt,
+            Number(signed.expiresAt),
+            MAX_VERIFY_ATTEMPTS,
+            now,
+            ipAddress,
+            new Date(now).toISOString()
+          );
+          challenge = db.prepare(`SELECT * FROM otp_challenges WHERE id = ? AND status = 'pending'`).get(signed.id);
+        } else if (existingSameId.status === 'pending') {
+          challenge = existingSameId;
+        }
+      }
+    }
 
     if (!challenge) {
       db.exec('COMMIT');
@@ -601,9 +645,18 @@ export function verifyEmailOtpChallenge({
       };
     }
 
-    // Atomic single-use OTP consumption
-    const verificationToken = canonicalPurpose === 'register' ? crypto.randomBytes(24).toString('hex') : null;
-    const verificationExpiresAt = verificationToken ? now + VERIFICATION_TOKEN_TTL_MS : null;
+    // Atomic single-use OTP consumption (signed verificationToken works across serverless containers!)
+    const verificationExpiresAt = canonicalPurpose === 'register' ? now + VERIFICATION_TOKEN_TTL_MS : null;
+    const verificationToken = canonicalPurpose === 'register'
+      ? signTokenPayload(secret, {
+          v: 1,
+          id: challenge.id,
+          email: cleanEmail,
+          purpose: 'register',
+          expiresAt: verificationExpiresAt,
+          nonce: crypto.randomBytes(12).toString('hex')
+        })
+      : null;
     const consumedAt = new Date(now).toISOString();
 
     const updateRes = db.prepare(`

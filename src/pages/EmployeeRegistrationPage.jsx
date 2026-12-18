@@ -14,6 +14,12 @@ import {
   User
 } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../utils/apiClient';
+import {
+  clearCachedRegistrationToken,
+  getCachedRegistrationToken,
+  sendOtpDispatch,
+  verifyOtpCode
+} from '../utils/otpService';
 
 const SECTIONS = [
   { id: 'personal', label: '1. Personal Info', icon: User },
@@ -100,6 +106,7 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
   // Quick inline OTP verification state if applicant isn't signed in yet
   const [authEmail, setAuthEmail] = useState('');
   const [authName, setAuthName] = useState('');
+  const [authMode, setAuthMode] = useState('register'); // 'register' | 'login'
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
 
@@ -177,14 +184,21 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
   const handleSendOtp = async (e) => {
     e.preventDefault();
     setError('');
+    setMessage('');
     setBusy(true);
     try {
-      await apiRequest('/api/auth/send-otp', {
-        method: 'POST',
-        body: JSON.stringify({ email: authEmail, userName: authName || 'Applicant', purpose: 'login' })
+      const purpose = authMode === 'login' ? 'login' : 'register';
+      const res = await sendOtpDispatch({
+        email: authEmail,
+        userName: authName || 'Applicant',
+        purpose
       });
+      if (!res.success) {
+        setError(res.error || 'Could not send verification OTP.');
+        return;
+      }
       setOtpSent(true);
-      setMessage('A 6-digit OTP verification code has been sent to your email.');
+      setMessage(res.message || 'A 6-digit OTP verification code has been sent to your email.');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -195,18 +209,62 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     setError('');
+    setMessage('');
     setBusy(true);
     try {
-      const res = await apiRequest('/api/auth/verify-otp', {
-        method: 'POST',
-        body: JSON.stringify({ email: authEmail, otp: otpCode, purpose: 'login' })
-      });
-      if (res.token) setAuthToken(res.token);
-      if (onSessionChange && res.user) onSessionChange(res.user);
+      const cleanEmail = String(authEmail || '').trim().toLowerCase();
+      const purpose = authMode === 'login' ? 'login' : 'register';
+
+      let cachedVerifToken = purpose === 'register' ? getCachedRegistrationToken(cleanEmail, otpCode) : '';
+      let res = null;
+
+      if (!cachedVerifToken) {
+        res = await verifyOtpCode({
+          email: cleanEmail,
+          code: otpCode,
+          purpose
+        });
+        if (!res.success) {
+          setError(res.error || 'Invalid or expired verification code.');
+          return;
+        }
+        cachedVerifToken = res.verificationToken || '';
+      }
+
+      if (purpose === 'register' && cachedVerifToken) {
+        try {
+          const regRes = await apiRequest('/api/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: authName.trim() || cleanEmail.split('@')[0],
+              email: cleanEmail,
+              phone: '+91 9000000000',
+              verificationToken: cachedVerifToken,
+              role: 'customer'
+            })
+          });
+          clearCachedRegistrationToken(cleanEmail);
+          if (regRes.token) setAuthToken(regRes.token);
+          if (onSessionChange && regRes.user) onSessionChange(regRes.user);
+        } catch (regErr) {
+          if (regErr.status === 409) {
+            setError('An account with this email already exists. Switch to Existing Account Sign-In below to verify via login OTP.');
+            setAuthMode('login');
+            setOtpSent(false);
+            setOtpCode('');
+            return;
+          }
+          throw regErr;
+        }
+      } else if (res) {
+        if (res.token) setAuthToken(res.token);
+        if (onSessionChange && res.user) onSessionChange(res.user);
+      }
+
       setMessage('Email verified! You may now complete and save your KARVAN employment application.');
       await loadExistingPortal();
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Verification failed.');
     } finally {
       setBusy(false);
     }
@@ -365,11 +423,16 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
               <form onSubmit={handleVerifyOtp} className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
                 <div>
                   <label className={labelCls}>Email Address</label>
-                  <input disabled value={authEmail} className={`${inputCls} bg-slate-100`} />
+                  <div className="flex gap-2">
+                    <input disabled value={authEmail} className={`${inputCls} bg-slate-100`} />
+                    <button type="button" onClick={() => { setOtpSent(false); setOtpCode(''); setError(''); }} className="px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 shrink-0">
+                      Change
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className={labelCls}>6-Digit Email OTP</label>
-                  <input required value={otpCode} onChange={(e) => setOtpCode(e.target.value)} className={inputCls} placeholder="Enter 6-digit OTP" />
+                  <input required maxLength={6} value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))} className={inputCls} placeholder="Enter 6-digit OTP" />
                 </div>
                 <button disabled={busy} type="submit" className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">
                   {busy ? 'Verifying...' : 'Verify OTP & Unlock Application'}
@@ -377,11 +440,16 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
               </form>
             )}
 
-            <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>Already have a registered KARVAN password account?</span>
-              <button type="button" onClick={() => onNavigate?.('/login')} className="font-bold text-blue-700 hover:underline">
-                Sign In with Existing Account
-              </button>
+            <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>{authMode === 'register' ? 'Already have a registered KARVAN account?' : 'Applying as a brand new candidate?'}</span>
+              <div className="flex items-center gap-3">
+                <button type="button" onClick={() => { setAuthMode(authMode === 'register' ? 'login' : 'register'); setOtpSent(false); setOtpCode(''); setError(''); }} className="font-bold text-blue-700 hover:underline">
+                  {authMode === 'register' ? 'Verify Existing Account Instead' : 'New Candidate Registration OTP'}
+                </button>
+                <button type="button" onClick={() => onNavigate?.('/login')} className="font-bold text-slate-700 hover:underline">
+                  Password Sign In
+                </button>
+              </div>
             </div>
           </div>
         ) : (

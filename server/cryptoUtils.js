@@ -41,3 +41,35 @@ export function maskSecretTail(value, visibleChars = 4) {
   if (s.length <= visibleChars) return '*'.repeat(s.length);
   return `${'*'.repeat(Math.max(4, s.length - visibleChars))}${s.slice(-visibleChars)}`;
 }
+
+export function resolveOtpHmacSecret(env = process.env, dbPath = null) {
+  const explicit = String(env.OTP_HASH_SECRET || env.ENCRYPTION_SECRET || '').trim();
+  if (explicit) return explicit;
+  if (env.VERCEL || dbPath === '/tmp/kavron.db') {
+    const seed = `${env.GMAIL_APP_PASSWORD || ''}:${env.RESEND_API_KEY || ''}:${env.ADMIN_EMAIL || 'karthikhruth@gmail.com'}:karvan_otp_serverless_v2`;
+    return crypto.createHash('sha256').update(seed).digest('hex');
+  }
+  return getOrCreateAppSecret('otp_hmac_secret', dbPath);
+}
+
+export function signTokenPayload(secret, payloadObj) {
+  const b64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(`tok:${b64}`).digest('base64url');
+  return `${b64}.${sig}`;
+}
+
+export function verifySignedTokenPayload(secret, token) {
+  const raw = String(token || '').trim();
+  if (!raw || !raw.includes('.')) return null;
+  const [b64, sig] = raw.split('.');
+  if (!b64 || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', secret).update(`tok:${b64}`).digest('base64url');
+  const bufA = Buffer.from(sig);
+  const bufB = Buffer.from(expectedSig);
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) return null;
+  try {
+    return JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+}

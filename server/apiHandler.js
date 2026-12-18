@@ -443,6 +443,7 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
       return sendJson(res, 200, {
         success: true,
         challengeId: result.challengeId,
+        challengeToken: result.challengeToken,
         expiresInSeconds: result.expiresInSeconds,
         cooldownSeconds: result.cooldownSeconds,
         message: result.message
@@ -456,6 +457,7 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
         email: body.email,
         otp: body.otp,
         purpose: body.purpose || 'login',
+        challengeToken: body.challengeToken || '',
         ipAddress,
         priorToken: extractSessionToken(req),
         env,

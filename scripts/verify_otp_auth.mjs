@@ -335,7 +335,52 @@ async function runTests() {
     assert.equal(auditJson.includes('verification_token'), false);
     assert.equal(auditJson.includes(loginMail.otp), false);
 
-    console.log('\n✅ ALL 15 OTP & SESSION SECURITY SCENARIOS PASSED SUCCESSFULLY!');
+    console.log('16. Test cross-container serverless challengeToken & worker registration (simulating /tmp DB reset)...');
+    db.prepare(`DELETE FROM otp_rate_limits WHERE rate_key LIKE 'send:ip:%'`).run();
+    const workerEmail = `worker_serverless_${Date.now()}@gmail.com`;
+    const workerSend = await httpJson(baseUrl, '/api/auth/send-otp', {
+      method: 'POST',
+      body: { email: workerEmail, userName: 'poojith s', purpose: 'register' }
+    });
+    assert.equal(workerSend.status, 200);
+    assert.ok(workerSend.data.challengeToken, 'Must issue signed challengeToken for serverless resilience');
+    const workerMail = deliveredMailQueue.pop();
+    assert.match(workerMail.otp, /^\d{6}$/);
+
+    // Wipe DB row to simulate hitting a different Vercel serverless instance (/tmp/kavron.db empty)
+    db.prepare(`DELETE FROM otp_challenges WHERE LOWER(email) = ?`).run(workerEmail);
+
+    const crossVerify = await httpJson(baseUrl, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: {
+        email: workerEmail,
+        otp: workerMail.otp,
+        purpose: 'register',
+        challengeToken: workerSend.data.challengeToken
+      }
+    });
+    assert.equal(crossVerify.status, 200, 'Signed challengeToken MUST verify OTP across stateless containers');
+    assert.ok(crossVerify.data.verificationToken);
+
+    // Wipe DB row again before register step to prove signed verificationToken works across containers too
+    db.prepare(`DELETE FROM otp_challenges WHERE LOWER(email) = ?`).run(workerEmail);
+
+    const crossWorkerReg = await httpJson(baseUrl, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        name: 'poojith s',
+        email: workerEmail,
+        phone: '+91 9177164536',
+        password: 'StrongPassword#2026',
+        verificationToken: crossVerify.data.verificationToken,
+        role: 'worker',
+        workerDepartment: 'Frontend Developer'
+      }
+    });
+    assert.equal(crossWorkerReg.status, 201, 'Cross-container worker registration must succeed cleanly');
+    assert.equal(crossWorkerReg.data.pendingApproval, true);
+
+    console.log('\n✅ ALL 16 OTP, CROSS-CONTAINER SERVERLESS & SESSION SECURITY SCENARIOS PASSED SUCCESSFULLY!');
   } finally {
     await new Promise((r) => server.close(r));
     cleanupTestDb();

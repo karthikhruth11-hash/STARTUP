@@ -9,6 +9,8 @@ import {
   isPhoneDuplicate, 
   sendOtpSms, 
   verifyOtpCode,
+  getCachedRegistrationToken,
+  clearCachedRegistrationToken,
   getActiveOtpsList,
   getOtpDispatchHistory,
   fetchAdminOtpAudit,
@@ -1279,11 +1281,10 @@ export function AppProvider({ children }) {
 
     if (!cleanName) return { success: false, error: 'Please provide your full legal or business name.' };
 
-    const nameWords = cleanName.split(/\s+/).filter(Boolean);
     const hasInvalidChars = /[^a-zA-Z\s.'-]/.test(cleanName);
     const isFakePattern = /^(asdf|test|dummy|fake|null|undefined|qwerty|xyz)/i.test(cleanName);
-    if (nameWords.length < 2 || hasInvalidChars || isFakePattern || cleanName.length < 4) {
-      return { success: false, error: 'Please enter a valid original Full Legal Name (First and Last Name without symbols or digits).' };
+    if (hasInvalidChars || isFakePattern || cleanName.length < 2) {
+      return { success: false, error: 'Please enter a valid Full Legal Name (letters only, minimum 2 characters).' };
     }
 
     const emailVal = validateEmail(cleanEmail);
@@ -1293,6 +1294,9 @@ export function AppProvider({ children }) {
     if (!phoneVal.isValid) return { success: false, error: phoneVal.error };
 
     let resolvedVerificationToken = verificationToken ? String(verificationToken).trim() : '';
+    if (!resolvedVerificationToken && otp) {
+      resolvedVerificationToken = getCachedRegistrationToken(emailVal.sanitizedEmail, otp);
+    }
     if (!resolvedVerificationToken) {
       if (!otp) {
         return { success: false, error: 'Please enter the 6-digit email verification code.' };
@@ -1332,6 +1336,8 @@ export function AppProvider({ children }) {
           whatsapp
         })
       });
+
+      clearCachedRegistrationToken(emailVal.sanitizedEmail);
 
       const newUser = apiRes.user;
       setRegisteredUsers(prev => [newUser, ...prev.filter(u => u.id !== newUser.id)]);

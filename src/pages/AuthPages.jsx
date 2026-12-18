@@ -1599,7 +1599,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                   <span style={{ fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600 }}>
-                    Mobile OTP Verification *
+                    Work Email 6-Digit OTP Verification *
                   </span>
                   <button
                     type="button"
@@ -1622,7 +1622,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
                   type="text"
                   required
                   maxLength={6}
-                  placeholder="Enter 6-digit OTP code"
+                  placeholder="Enter 6-digit OTP sent to your email"
                   value={regOtp}
                   onChange={(e) => setRegOtp(e.target.value.replace(/[^0-9]/g, ''))}
                   className="form-control"
@@ -1631,9 +1631,13 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
                     fontSize: '1.15rem',
                     textAlign: 'center',
                     fontWeight: 800,
-                    color: '#38bdf8'
+                    color: '#38bdf8',
+                    colorScheme: 'dark'
                   }}
                 />
+                <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: '0.35rem' }}>
+                  Code is delivered to <strong>{email.trim() || 'your Work Email'}</strong> (valid 5 min — check Inbox or Spam).
+                </div>
               </div>
 
               <button

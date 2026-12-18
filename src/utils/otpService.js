@@ -67,6 +67,44 @@ export function validateEmail(rawEmail) {
   return { isValid: true, sanitizedEmail: cleaned };
 }
 
+const challengeTokenMem = new Map();
+const verifiedRegTokenMem = new Map();
+
+function saveChallengeToken(purpose, email, token) {
+  if (!token) return;
+  const k = `${purpose}:${email}`;
+  challengeTokenMem.set(k, token);
+  try { sessionStorage.setItem(`kavron_chal_${k}`, token); } catch { /* ignore */ }
+}
+
+function loadChallengeToken(purpose, email) {
+  const k = `${purpose}:${email}`;
+  if (challengeTokenMem.has(k)) return challengeTokenMem.get(k);
+  try { return sessionStorage.getItem(`kavron_chal_${k}`) || ''; } catch { return ''; }
+}
+
+export function getCachedRegistrationToken(email, otpCode) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanOtp = String(otpCode || '').replace(/\s+/g, '');
+  if (!cleanEmail || !cleanOtp) return '';
+  const hit = verifiedRegTokenMem.get(cleanEmail);
+  if (hit && hit.otp === cleanOtp && hit.expiresAt > Date.now()) return hit.verificationToken;
+  try {
+    const raw = sessionStorage.getItem(`kavron_regtok_${cleanEmail}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed.otp === cleanOtp && parsed.expiresAt > Date.now()) return parsed.verificationToken;
+    }
+  } catch { /* ignore */ }
+  return '';
+}
+
+export function clearCachedRegistrationToken(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  verifiedRegTokenMem.delete(cleanEmail);
+  try { sessionStorage.removeItem(`kavron_regtok_${cleanEmail}`); } catch { /* ignore */ }
+}
+
 /**
  * Request a genuine backend-generated 6-digit email OTP.
  * Never generates, receives, logs, or stores any OTP on the frontend.
@@ -81,6 +119,8 @@ export async function sendOtpDispatch({
     return { success: false, error: emailCheck.error };
   }
 
+  clearCachedRegistrationToken(emailCheck.sanitizedEmail);
+
   try {
     const res = await apiRequest('/api/auth/send-otp', {
       method: 'POST',
@@ -91,9 +131,14 @@ export async function sendOtpDispatch({
       })
     });
 
+    if (res.challengeToken) {
+      saveChallengeToken(purpose, emailCheck.sanitizedEmail, res.challengeToken);
+    }
+
     return {
       success: true,
       challengeId: res.challengeId,
+      challengeToken: res.challengeToken || '',
       expiresInSeconds: res.expiresInSeconds || 300,
       cooldownSeconds: res.cooldownSeconds || 60,
       message: res.message || `Verification code requested for ${emailCheck.sanitizedEmail}. Check your inbox (expires in 5 minutes).`
@@ -117,7 +162,7 @@ export function isPhoneDuplicate() {
 /**
  * Verify a 6-digit email OTP strictly on the backend.
  */
-export async function verifyOtpCode({ email, identifier, code, purpose = 'login' }) {
+export async function verifyOtpCode({ email, identifier, code, purpose = 'login', challengeToken = '' }) {
   const targetEmail = (email || identifier || '').trim().toLowerCase();
   const emailCheck = validateEmail(targetEmail);
   if (!emailCheck.isValid) {
@@ -129,15 +174,28 @@ export async function verifyOtpCode({ email, identifier, code, purpose = 'login'
     return { success: false, error: 'Please enter a valid 6-digit numeric verification code.' };
   }
 
+  const resolvedChallengeToken = challengeToken || loadChallengeToken(purpose, emailCheck.sanitizedEmail);
+
   try {
     const res = await apiRequest('/api/auth/verify-otp', {
       method: 'POST',
       body: JSON.stringify({
         email: emailCheck.sanitizedEmail,
         otp: cleanCode,
-        purpose
+        purpose,
+        ...(resolvedChallengeToken ? { challengeToken: resolvedChallengeToken } : {})
       })
     });
+
+    if (purpose === 'register' && res.verificationToken) {
+      const cacheEntry = {
+        otp: cleanCode,
+        verificationToken: res.verificationToken,
+        expiresAt: Date.now() + 14 * 60 * 1000
+      };
+      verifiedRegTokenMem.set(emailCheck.sanitizedEmail, cacheEntry);
+      try { sessionStorage.setItem(`kavron_regtok_${emailCheck.sanitizedEmail}`, JSON.stringify(cacheEntry)); } catch { /* ignore */ }
+    }
 
     return {
       success: true,

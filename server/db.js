@@ -9,6 +9,7 @@ import { BUSINESS_CONFIG } from '../src/config/businessConfig.js';
 import { initLifecycleTables } from './lifecycleDb.js';
 import { initAiStudioTables } from './aiStudioDb.js';
 import { ensureProductionIndexes } from './dbHealth.js';
+import { resolveOtpHmacSecret, verifySignedTokenPayload } from './cryptoUtils.js';
 
 const DEFAULT_DB_DIR = path.resolve(process.cwd(), 'data');
 
@@ -1428,7 +1429,40 @@ export function registerUserInDb(payload, dbPath = null, env = process.env) {
         AND verification_expires_at > ?
     `).run(verificationToken, cleanEmail, nowMs);
 
-    if (tokenClaim.changes !== 1) {
+    let verifiedBySignedToken = tokenClaim.changes === 1;
+    if (!verifiedBySignedToken) {
+      const secret = resolveOtpHmacSecret(env, dbPath);
+      const signed = verifySignedTokenPayload(secret, verificationToken);
+      if (
+        signed &&
+        signed.email === cleanEmail &&
+        signed.purpose === 'register' &&
+        Number(signed.expiresAt) > nowMs
+      ) {
+        const usedCheck = db.prepare(`SELECT status FROM otp_challenges WHERE verification_token = ?`).get(verificationToken);
+        if (!usedCheck) {
+          db.prepare(`
+            INSERT INTO otp_challenges (
+              id, email, purpose, user_name, otp_hash, salt, expires_at, attempts, max_attempts,
+              last_sent_at, consumed_at, verification_token, verification_expires_at, status, delivery_provider, delivery_status, ip_address, created_at
+            ) VALUES (?, ?, 'register', ?, 'signed_v1', 'signed', ?, 0, 5, ?, ?, ?, ?, 'used', 'signed_token', 'sent', '127.0.0.1', ?)
+          `).run(
+            `reg_${crypto.randomUUID()}`,
+            cleanEmail,
+            cleanName,
+            Number(signed.expiresAt),
+            nowMs,
+            now,
+            verificationToken,
+            Number(signed.expiresAt),
+            now
+          );
+          verifiedBySignedToken = true;
+        }
+      }
+    }
+
+    if (!verifiedBySignedToken) {
       db.exec('ROLLBACK');
       return {
         ok: false,
