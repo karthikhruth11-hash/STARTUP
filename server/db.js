@@ -9,7 +9,7 @@ import { BUSINESS_CONFIG } from '../src/config/businessConfig.js';
 import { initLifecycleTables } from './lifecycleDb.js';
 import { initAiStudioTables } from './aiStudioDb.js';
 import { ensureProductionIndexes } from './dbHealth.js';
-import { resolveOtpHmacSecret, verifySignedTokenPayload } from './cryptoUtils.js';
+import { resolveOtpHmacSecret, signTokenPayload, verifySignedTokenPayload } from './cryptoUtils.js';
 
 const DEFAULT_DB_DIR = path.resolve(process.cwd(), 'data');
 
@@ -164,6 +164,12 @@ function initSchema(db) {
       name TEXT NOT NULL,
       expires_at INTEGER NOT NULL,
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS revoked_sessions (
+      token_hash TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL,
+      revoked_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS otp_challenges (
@@ -1261,27 +1267,71 @@ export function getOrCreateAppSecret(key = 'otp_hmac_secret', dbPath = null) {
 
 export { serializeUser };
 
-export function createSessionForUser(db, user, priorTokenToRevoke = '') {
+function hashSessionToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+export function createSessionForUser(db, user, priorTokenToRevoke = '', env = process.env, dbPath = null) {
   if (priorTokenToRevoke) {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(priorTokenToRevoke);
+    db.prepare(`
+      INSERT OR IGNORE INTO revoked_sessions (token_hash, expires_at, revoked_at)
+      VALUES (?, ?, ?)
+    `).run(hashSessionToken(priorTokenToRevoke), Date.now() + 7 * 24 * 60 * 60 * 1000, new Date().toISOString());
   }
-  const token = crypto.randomBytes(32).toString('hex');
   const now = new Date().toISOString();
   const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
   const rawRole = String(user.role || '').toUpperCase();
   const normalizedRole = rawRole === 'ADMIN' ? 'ADMIN' : rawRole === 'EMPLOYEE' ? 'EMPLOYEE' : 'CLIENT';
+  const cleanEmail = String(user.email || '').trim().toLowerCase();
+  const secret = resolveOtpHmacSecret(env, dbPath);
+  const token = signTokenPayload(secret, {
+    t: 'sess',
+    sid: crypto.randomBytes(16).toString('hex'),
+    uid: user.id,
+    email: cleanEmail,
+    role: normalizedRole,
+    name: user.name,
+    exp: expiresAt
+  });
   db.prepare(`
     INSERT INTO sessions (token, user_id, email, role, name, expires_at, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(token, user.id, String(user.email || '').trim().toLowerCase(), normalizedRole, user.name, expiresAt, now);
+  `).run(token, user.id, cleanEmail, normalizedRole, user.name, expiresAt, now);
   return token;
 }
 
 export function getSessionByToken(token, dbPath = null, env = process.env) {
   if (!token) return null;
   const db = getDb(dbPath);
-  const row = db.prepare('SELECT * FROM sessions WHERE token = ?').get(token);
-  if (!row) return null;
+  const isRevoked = db.prepare('SELECT 1 FROM revoked_sessions WHERE token_hash = ?').get(hashSessionToken(token));
+  if (isRevoked) return null;
+
+  let row = db.prepare('SELECT * FROM sessions WHERE token = ?').get(token);
+  if (!row) {
+    const secret = resolveOtpHmacSecret(env, dbPath);
+    const signed = verifySignedTokenPayload(secret, token);
+    if (!signed || signed.t !== 'sess' || !signed.uid || !signed.email || Date.now() > Number(signed.exp)) {
+      return null;
+    }
+    const cleanSignedEmail = String(signed.email).trim().toLowerCase();
+    const signedRole = resolveEffectiveRole(cleanSignedEmail, env, db);
+    const nowIso = new Date().toISOString();
+    db.prepare(`
+      INSERT OR IGNORE INTO sessions (token, user_id, email, role, name, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(token, signed.uid, cleanSignedEmail, signedRole, String(signed.name || 'User'), Number(signed.exp), nowIso);
+    row = {
+      token,
+      user_id: signed.uid,
+      email: cleanSignedEmail,
+      role: signedRole,
+      name: String(signed.name || 'User'),
+      expires_at: Number(signed.exp),
+      created_at: nowIso
+    };
+  }
+
   if (Date.now() > Number(row.expires_at)) {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
     return null;
@@ -1310,6 +1360,10 @@ export function deleteSessionByToken(token, dbPath = null) {
   if (!token) return;
   const db = getDb(dbPath);
   db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  db.prepare(`
+    INSERT OR IGNORE INTO revoked_sessions (token_hash, expires_at, revoked_at)
+    VALUES (?, ?, ?)
+  `).run(hashSessionToken(token), Date.now() + 7 * 24 * 60 * 60 * 1000, new Date().toISOString());
 }
 
 export function authenticateUser({ emailOrPhone, password, priorToken = '' }, dbPath = null, env = process.env) {
@@ -1366,7 +1420,7 @@ export function authenticateUser({ emailOrPhone, password, priorToken = '' }, db
   const now = new Date().toISOString();
   db.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').run(now, now, userRow.id);
   const user = serializeUser({ ...userRow, last_login_at: now, updated_at: now }, env);
-  const token = createSessionForUser(db, user, priorToken);
+  const token = createSessionForUser(db, user, priorToken, env, dbPath);
   logAudit(db, user.email, 'USER_LOGIN', `Logged in via password (${user.role})`);
   return { ok: true, user, token };
 }
@@ -1495,7 +1549,7 @@ export function registerUserInDb(payload, dbPath = null, env = process.env) {
     );
 
     const user = serializeUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id), env, db);
-    const token = isWorker ? null : createSessionForUser(db, user, String(payload.priorToken || ''));
+    const token = isWorker ? null : createSessionForUser(db, user, String(payload.priorToken || ''), env, dbPath);
     logAudit(db, cleanEmail, 'REGISTER', `Registered verified ${user.role} (${isWorker ? 'staff-pending' : 'client'})`);
     db.exec('COMMIT');
     return { ok: true, user, token, pendingApproval: isWorker };
@@ -1586,6 +1640,22 @@ export function getUserProfileForSession(session, requestedTarget = '', dbPath =
           phone: BUSINESS_CONFIG.phone,
           company: BUSINESS_CONFIG.companyName,
           role: 'ADMIN',
+          status: 'Active',
+          isVerified: true,
+          phoneVerified: true
+        }
+      };
+    }
+    if (!target || target.toLowerCase() === String(session.email || '').toLowerCase()) {
+      return {
+        ok: true,
+        user: {
+          id: session.user_id,
+          name: session.name || 'User',
+          email: session.email,
+          phone: '',
+          company: 'Individual',
+          role: resolveEffectiveRole(session.email, env, db),
           status: 'Active',
           isVerified: true,
           phoneVerified: true

@@ -418,6 +418,24 @@ export function AppProvider({ children }) {
     }
   };
 
+  const refreshSession = async () => {
+    try {
+      const sessionRes = await apiRequest('/api/auth/session', { method: 'GET' });
+      if (sessionRes?.success && sessionRes.user) {
+        setCurrentUser(sessionRes.user);
+        setAuthChecked(true);
+        return { ok: true, user: sessionRes.user };
+      }
+    } catch (err) {
+      if (err.status === 401) {
+        setAuthToken('');
+        setCurrentUser(null);
+      }
+    }
+    setAuthChecked(true);
+    return { ok: false, user: null };
+  };
+
   const refreshOrdersAndAdminData = async (userObj = currentUser) => {
     if (!userObj) return;
     const isAdmin = String(userObj.role || '').toUpperCase() === 'ADMIN';
@@ -436,8 +454,16 @@ export function AppProvider({ children }) {
       }
     } catch (err) {
       if (err.status === 401) {
-        setAuthToken('');
-        setCurrentUser(null);
+        // Double-check authoritative session before signing user out
+        try {
+          const recheck = await apiRequest('/api/auth/session', { method: 'GET' });
+          if (recheck?.success && recheck.user) return;
+        } catch (sessionErr) {
+          if (sessionErr.status === 401) {
+            setAuthToken('');
+            setCurrentUser(null);
+          }
+        }
       }
     }
   };
@@ -1178,13 +1204,16 @@ export function AppProvider({ children }) {
         body: JSON.stringify({ emailOrPhone: input, password })
       });
       if (apiRes?.success && apiRes.user && apiRes.token) {
-        const isAdmin = String(apiRes.user.role || '').toUpperCase() === 'ADMIN';
+        const upperRole = String(apiRes.user.role || '').toUpperCase();
+        const isAdmin = upperRole === 'ADMIN';
+        const isEmployee = upperRole === 'EMPLOYEE';
         setAuthToken(apiRes.token);
         setCurrentUser(apiRes.user);
+        setAuthChecked(true);
         logLoginAttempt({ user: apiRes.user, method: 'Password', status: 'Success' });
+        navigateTo(isAdmin ? 'admin' : isEmployee ? 'employee' : 'dashboard', {}, apiRes.user);
         await refreshCatalog(isAdmin);
         await refreshOrdersAndAdminData(apiRes.user);
-        navigateTo(isAdmin ? 'admin' : 'dashboard', {}, apiRes.user);
         return { success: true, user: apiRes.user };
       }
     } catch (apiErr) {
@@ -1250,10 +1279,11 @@ export function AppProvider({ children }) {
       const isEmployee = upperRole === 'EMPLOYEE';
       if (verifyRes.token) setAuthToken(verifyRes.token);
       setCurrentUser(verifyRes.user);
+      setAuthChecked(true);
       logLoginAttempt({ user: verifyRes.user, method: isAdmin ? 'Admin Gmail OTP' : isEmployee ? 'Employee Gmail OTP' : 'Email OTP', status: 'Success' });
+      navigateTo(isAdmin ? 'admin' : isEmployee ? 'employee' : 'dashboard', {}, verifyRes.user);
       await refreshCatalog(isAdmin);
       await refreshOrdersAndAdminData(verifyRes.user);
-      navigateTo(isAdmin ? 'admin' : isEmployee ? 'employee' : 'dashboard', {}, verifyRes.user);
       return { success: true, user: verifyRes.user };
     }
 
@@ -1356,10 +1386,11 @@ export function AppProvider({ children }) {
 
       if (apiRes.token) setAuthToken(apiRes.token);
       setCurrentUser(newUser);
+      setAuthChecked(true);
       logLoginAttempt({ user: newUser, method: 'Email OTP Verified Registration', status: 'Success' });
+      navigateTo('dashboard', {}, newUser);
       await refreshCatalog(false);
       await refreshOrdersAndAdminData(newUser);
-      navigateTo('dashboard', {}, newUser);
 
       setTimeout(() => {
         triggerOneTimeOnboardingCall(newUser);
@@ -1676,6 +1707,7 @@ export function AppProvider({ children }) {
       updateServiceItem,
       updateAddonItem,
       refreshCatalog,
+      refreshSession,
       refreshOrdersAndAdminData,
       fetchServerQuote,
       createServerOrder,

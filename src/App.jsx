@@ -36,6 +36,7 @@ function MainApp() {
     routeParams,
     currentUser,
     authChecked,
+    refreshSession,
     navigateTo
   } = useApp();
 
@@ -83,7 +84,7 @@ function MainApp() {
       case 'careers':
         return <CareersPage />;
       case 'employee-apply':
-        return <EmployeeRegistrationPage onNavigate={(path) => navigateTo(String(path || '').replace(/^\//, ''))} />;
+        return <EmployeeRegistrationPage onNavigate={(path) => navigateTo(String(path || '').replace(/^\//, ''))} onSessionChange={() => refreshSession?.()} />;
       case 'recruitment-portal':
         return <CandidatePortalPage onNavigate={(path) => navigateTo(String(path || '').replace(/^\//, ''))} />;
       case 'dashboard':

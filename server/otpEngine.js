@@ -738,7 +738,7 @@ export function verifyEmailOtpChallenge({
       effectiveUser.updatedAt = consumedAt;
     }
 
-    const sessionToken = createSessionForUser(db, effectiveUser, priorToken);
+    const sessionToken = createSessionForUser(db, effectiveUser, priorToken, env, dbPath);
     logAudit(db, effectiveUser.email, assignedRole === 'ADMIN' ? 'ADMIN_OTP_LOGIN' : 'OTP_LOGIN_SUCCESS', `Verified OTP login (${assignedRole})`);
     db.exec('COMMIT');
 

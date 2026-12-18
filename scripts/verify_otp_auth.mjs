@@ -380,7 +380,24 @@ async function runTests() {
     assert.equal(crossWorkerReg.status, 201, 'Cross-container worker registration must succeed cleanly');
     assert.equal(crossWorkerReg.data.pendingApproval, true);
 
-    console.log('\n✅ ALL 16 OTP, CROSS-CONTAINER SERVERLESS & SESSION SECURITY SCENARIOS PASSED SUCCESSFULLY!');
+    console.log('17. Test cross-container serverless signed sessions (Admin OTP + Client Password survive /tmp DB reset while Logout revokes)...');
+    db.prepare('DELETE FROM sessions').run();
+    const adminCrossSession = await httpJson(baseUrl, '/api/auth/session', { token: adminLogin.data.token });
+    assert.equal(adminCrossSession.status, 200, 'Signed Admin session token MUST survive container /tmp DB reset');
+    assert.equal(adminCrossSession.data.user.role, 'ADMIN');
+
+    const adminCrossOrders = await httpJson(baseUrl, '/api/orders', { token: adminLogin.data.token });
+    assert.equal(adminCrossOrders.status, 200, 'Admin /api/orders MUST succeed on another container');
+
+    const adminCrossUsers = await httpJson(baseUrl, '/api/admin/users', { token: adminLogin.data.token });
+    assert.equal(adminCrossUsers.status, 200, 'Admin /api/admin/users MUST succeed on another container');
+
+    const adminLogout = await httpJson(baseUrl, '/api/auth/logout', { method: 'POST', token: adminLogin.data.token });
+    assert.equal(adminLogout.status, 200);
+    const adminAfterLogout = await httpJson(baseUrl, '/api/auth/session', { token: adminLogin.data.token });
+    assert.equal(adminAfterLogout.status, 401, 'Signed session token MUST be rejected after logout');
+
+    console.log('\n✅ ALL 17 OTP, CROSS-CONTAINER SERVERLESS & SESSION SECURITY SCENARIOS PASSED SUCCESSFULLY!');
   } finally {
     await new Promise((r) => server.close(r));
     cleanupTestDb();
