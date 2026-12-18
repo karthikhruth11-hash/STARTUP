@@ -160,7 +160,7 @@ export default function AdminAutomationHub() {
   const recentRuns = hub?.recentRuns || [];
 
   return (
-    <div className="space-y-6 text-slate-900">
+    <div className="kav-ent-compat space-y-6 text-slate-900">
       {/* Luxury Ivory & Gold Command Header */}
       <div className="bg-white border border-amber-300/60 rounded-2xl p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
         <div>

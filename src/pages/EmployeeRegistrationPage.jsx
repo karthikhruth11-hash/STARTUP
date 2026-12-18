@@ -106,6 +106,7 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
   // Quick inline OTP verification state if applicant isn't signed in yet
   const [authEmail, setAuthEmail] = useState('');
   const [authName, setAuthName] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
   const [authMode, setAuthMode] = useState('register'); // 'register' | 'login'
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -239,6 +240,7 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
               name: authName.trim() || cleanEmail.split('@')[0],
               email: cleanEmail,
               phone: '+91 9000000000',
+              ...(authPassword.length >= 6 ? { password: authPassword } : {}),
               verificationToken: cachedVerifToken,
               role: 'customer'
             })
@@ -332,6 +334,28 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
   const handleSave = async (submitFinal) => {
     setError('');
     setMessage('');
+    if (submitFinal) {
+      if (!String(form.fullName || '').trim() || !String(form.mobileNumber || '').trim()) {
+        setError('Full legal name and mobile number are required in Personal Info.');
+        setActiveTab('personal');
+        return;
+      }
+      if (!String(form.highestQualification || '').trim() || !String(form.collegeUniversity || '').trim()) {
+        setError('Highest qualification and college/university are required in Education.');
+        setActiveTab('education');
+        return;
+      }
+      if (!String(form.preferredJobRole || '').trim()) {
+        setError('Preferred position applied for is required in Preferences.');
+        setActiveTab('preferences');
+        return;
+      }
+      if (!form.consentAccepted || !form.declarationAccepted) {
+        setError('You must accept both the Privacy Policy Notice and Accuracy Declaration before submitting.');
+        setActiveTab('preferences');
+        return;
+      }
+    }
     setBusy(true);
     try {
       const endpoint = submitFinal ? '/api/recruitment/applications/submit' : '/api/recruitment/applications/draft';
@@ -339,11 +363,18 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
         method: 'POST',
         body: JSON.stringify(buildPayload())
       });
+      if (!res?.success || !res?.application?.id) {
+        throw new Error(res?.error || 'Backend did not confirm application persistence.');
+      }
       setExistingApp(res.application);
       setProfilePhoto(null);
       setResumePdf(null);
       setExtraDocuments([]);
-      setMessage(res.message || (submitFinal ? 'Official application submitted!' : 'Draft saved securely.'));
+      setMessage(
+        submitFinal
+          ? `Official Application Submitted! Application ID: ${res.application.id} — Status: Application Received (PENDING REVIEW). Track your progress in Candidate Portal.`
+          : (res.message || 'Draft saved securely.')
+      );
     } catch (err) {
       setError(err.message || 'Unable to process application.');
     } finally {
@@ -351,19 +382,19 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
     }
   };
 
-  const inputCls = 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600';
-  const labelCls = 'block text-xs font-semibold text-slate-700 mb-1.5';
+  const inputCls = 'kav-ent-input';
+  const labelCls = 'kav-ent-label';
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center pt-20">
-        <div className="text-sm font-semibold text-slate-600">Loading KARVAN Employee Registration Portal...</div>
+      <div className="kav-ent-compat min-h-screen bg-slate-950 flex items-center justify-center pt-20">
+        <div className="text-sm font-semibold text-slate-300">Loading KARVAN Employee Registration Portal...</div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 pt-24 pb-16 px-4 sm:px-6 lg:px-8 text-slate-900">
+    <div className="kav-ent-compat min-h-screen bg-slate-950 pt-24 pb-16 px-4 sm:px-6 lg:px-8 text-slate-900">
       <div className="max-w-5xl mx-auto">
         {/* Header */}
         <div className="bg-slate-900 text-white rounded-2xl p-6 sm:p-8 shadow-lg mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -415,6 +446,12 @@ export default function EmployeeRegistrationPage({ onNavigate, onSessionChange }
                   <label className={labelCls}>Verified Email Address</label>
                   <input required type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} className={inputCls} placeholder="applicant@example.com" />
                 </div>
+                {authMode === 'register' && (
+                  <div>
+                    <label className={labelCls}>Account Password (min 6 chars)</label>
+                    <input type="password" minLength={6} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} className={inputCls} placeholder="Optional login password" />
+                  </div>
+                )}
                 <button disabled={busy} type="submit" className="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold">
                   {busy ? 'Sending OTP...' : 'Send Email Verification OTP'}
                 </button>

@@ -9,6 +9,8 @@ import {
   getAdminIntroVideoFileAuthorized,
   getAdminIntroVideoMetadata,
   getApplicantPortalOverview,
+  getEmployeeExamsWorkspace,
+  getExamAttemptReport,
   getParticipantRoomJoinToken,
   getPrivateDocumentAuthorized,
   getWebRtcIceServers,
@@ -216,6 +218,19 @@ export async function handleRecruitmentRequest({
 
     if (pathname === '/api/recruitment/portal' && method === 'GET') {
       const result = getApplicantPortalOverview(session, dbPath);
+      sendServiceResult(res, result);
+      return true;
+    }
+
+    if (pathname === '/api/recruitment/employee-exams' && method === 'GET') {
+      const result = getEmployeeExamsWorkspace(session, dbPath);
+      sendServiceResult(res, result);
+      return true;
+    }
+
+    const reportMatch = pathname.match(/^\/api\/recruitment\/attempts\/([^/]+)\/report$/);
+    if (reportMatch && method === 'GET') {
+      const result = getExamAttemptReport(session, decodeURIComponent(reportMatch[1]), dbPath, env);
       sendServiceResult(res, result);
       return true;
     }

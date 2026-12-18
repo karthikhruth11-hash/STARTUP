@@ -1044,6 +1044,10 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
   const [whatsapp, setWhatsapp] = useState('');
   const [department, setDepartment] = useState('Customer Live Chat Support');
   const [specialization, setSpecialization] = useState('Live Chat Resolution & Client Support');
+  const [designation, setDesignation] = useState('Software Engineer');
+  const [qualification, setQualification] = useState('B.Tech / B.E. / MCA');
+  const [employeeIdInput, setEmployeeIdInput] = useState('');
+  const [technicalSkills, setTechnicalSkills] = useState('JavaScript, React, Python, SQL');
   const [experience, setExperience] = useState('1 - 2 Years');
   const [resumeName, setResumeName] = useState('');
   const [resumeData, setResumeData] = useState('');
@@ -1248,7 +1252,11 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
         challengeToken: regChallengeToken,
         role: 'worker',
         workerDepartment: department,
-        workerSpecialization: specialization,
+        workerSpecialization: designation || specialization,
+        designation: designation.trim() || department,
+        qualification: qualification.trim(),
+        employeeId: employeeIdInput.trim().toUpperCase(),
+        skills: technicalSkills.trim(),
         experience,
         resumeName,
         resumeData
@@ -1594,7 +1602,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
 
                 <div>
                   <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.35rem' }}>
-                    Experience *
+                    Experience Level *
                   </label>
                   <select
                     value={experience}
@@ -1602,10 +1610,72 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
                     className="form-control"
                     style={{ fontSize: '0.85rem' }}
                   >
+                    <option value="Fresher (0 Years)">Fresher (0 Years)</option>
                     <option value="1 - 2 Years">1 - 2 Years</option>
                     <option value="3 - 5 Years">3 - 5 Years</option>
                     <option value="5+ Years">5+ Years</option>
                   </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.35rem' }}>
+                    Designation / Role *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Full-Stack Developer"
+                    value={designation}
+                    onChange={(e) => setDesignation(e.target.value)}
+                    className="form-control"
+                    style={{ fontSize: '0.86rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.35rem' }}>
+                    Employee ID (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Auto-generated if blank"
+                    value={employeeIdInput}
+                    onChange={(e) => setEmployeeIdInput(e.target.value.toUpperCase())}
+                    className="form-control"
+                    style={{ fontSize: '0.86rem' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.35rem' }}>
+                    Educational Qualification *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. B.Tech CSE / B.Sc IT"
+                    value={qualification}
+                    onChange={(e) => setQualification(e.target.value)}
+                    className="form-control"
+                    style={{ fontSize: '0.86rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.35rem' }}>
+                    Technical Skills *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="C, Python, Java, React, SQL"
+                    value={technicalSkills}
+                    onChange={(e) => setTechnicalSkills(e.target.value)}
+                    className="form-control"
+                    style={{ fontSize: '0.86rem' }}
+                  />
                 </div>
               </div>
 

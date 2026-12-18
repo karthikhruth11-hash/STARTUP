@@ -1,281 +1,248 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
   Award,
-  BookOpen,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
-  DatabaseZap,
+  Database,
   ExternalLink,
   FileText,
-  MessageSquare,
-  Plus,
+  Mail,
+  RefreshCw,
   Search,
   Send,
   ShieldCheck,
-  Upload,
   UserCheck,
+  Users,
   Video
 } from 'lucide-react';
 import { apiRequest } from '../../utils/apiClient';
-import WebRtcInterviewRoom from './WebRtcInterviewRoom';
+import {
+  EnterpriseBadge,
+  EnterpriseCard,
+  EnterpriseEmptyState,
+  EnterpriseField,
+  EnterpriseSkeleton,
+  EnterpriseStatCard,
+  EnterpriseToast
+} from '../ui/EnterpriseUi';
 
-const ALL_STATUSES = [
-  'PENDING_REVIEW',
-  'UNDER_REVIEW',
-  'SHORTLISTED',
-  'ADDITIONAL_INFORMATION_REQUIRED',
-  'APPROVED_FOR_TEST',
-  'TEST_COMPLETED',
-  'INTERVIEW_SCHEDULED',
-  'INTERVIEW_COMPLETED',
-  'SELECTED',
-  'REJECTED',
-  'HIRED',
-  'ONBOARDED'
+const WORKFLOW_STAGES = [
+  { key: 'APPLICATION_RECEIVED', label: '1. Application Received' },
+  { key: 'UNDER_REVIEW', label: '2. Under Review' },
+  { key: 'SHORTLISTED', label: '3. Shortlisted' },
+  { key: 'EXAM_ASSIGNED', label: '4. Examination Assigned' },
+  { key: 'EXAM_COMPLETED', label: '5. Examination Completed' },
+  { key: 'INTERVIEW_APPROVED', label: '6. Interview Approved' },
+  { key: 'INTERVIEW_SCHEDULED', label: '7. Interview Scheduled' },
+  { key: 'INTERVIEW_COMPLETED', label: '8. Interview Completed' },
+  { key: 'SELECTED', label: '9. Selected' },
+  { key: 'REJECTED', label: 'Rejected' }
+];
+
+const EVAL_CATEGORIES = [
+  { key: 'technicalKnowledge', label: 'Technical Knowledge' },
+  { key: 'programmingKnowledge', label: 'Programming Knowledge' },
+  { key: 'communication', label: 'Communication' },
+  { key: 'logicalReasoning', label: 'Logical Reasoning' },
+  { key: 'problemSolving', label: 'Problem-Solving' },
+  { key: 'practicalSkills', label: 'Practical Skills' },
+  { key: 'professionalAttitude', label: 'Professional Attitude' }
+];
+
+const RECOMMENDATIONS = [
+  'Strongly Recommended',
+  'Recommended',
+  'Further Evaluation Required',
+  'Not Recommended'
 ];
 
 export default function AdminRecruitmentCenter() {
-  const [subTab, setSubTab] = useState('applications');
+  const [subTab, setSubTab] = useState('pipeline');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  // Overview + Pipeline state
+  const [overview, setOverview] = useState(null);
   const [apps, setApps] = useState([]);
   const [selectedApp, setSelectedApp] = useState(null);
-  const [filters, setFilters] = useState({ q: '', department: 'ALL', status: 'ALL', skill: '' });
+  const [filters, setFilters] = useState({ q: '', department: 'ALL', stage: 'ALL' });
+  const [stageNote, setStageNote] = useState('');
+  const [rejectReason, setRejectReason] = useState('');
 
-  // Exams
-  const [examsData, setExamsData] = useState({ exams: [], attempts: [] });
-  const [newExam, setNewExam] = useState({ title: '', description: '', department: 'Engineering', durationMinutes: 30, passingMarks: 50, negativeMarking: 0, isPublished: true });
-  const [newQuestion, setNewQuestion] = useState({ examId: '', category: 'MCQ', difficulty: 'MEDIUM', questionText: '', optionsText: 'Option A\nOption B\nOption C\nOption D', correctAnswer: 'Option A', marks: 10 });
-  const [gradingDraft, setGradingDraft] = useState({});
+  // Employee Activation (single account upgrade)
+  const [activateForm, setActivateForm] = useState({
+    employeeId: '',
+    department: 'Engineering',
+    designation: 'Software Engineer',
+    joiningDate: new Date().toISOString().slice(0, 10)
+  });
 
-  // Intro Video & Interviews
-  const [introMeta, setIntroMeta] = useState(null);
-  const [introForm, setIntroForm] = useState({ introMessage: '', companyInfo: '', companyExpectations: '', interviewProcedure: '', videoPayload: null });
-  const [interviews, setInterviews] = useState([]);
-  const [scheduleForm, setScheduleForm] = useState({ applicationId: '', scheduledDate: '2026-12-05', scheduledTime: '11:00', timezone: 'IST', invitationMessage: '' });
-  const [activeRoomScheduleId, setActiveRoomScheduleId] = useState('');
+  // External Exam Links
+  const [examsData, setExamsData] = useState({ exams: [], assignments: [] });
+  const [examForm, setExamForm] = useState({
+    id: '',
+    title: '',
+    externalUrl: '',
+    instructions: 'Open the examination link, complete all sections honestly, and submit before deadline.',
+    deadlineAt: '',
+    candidateAppIds: []
+  });
+  const [resultDraft, setResultDraft] = useState({});
 
-  // 9-Category Evaluation
+  // Interviews (IST + Approval Gate + Conflicts)
+  const [scheduleForm, setScheduleForm] = useState({
+    scheduleId: '',
+    applicationId: '',
+    scheduledDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+    scheduledTime: '11:00',
+    durationMinutes: 30,
+    meetingPlatform: 'ZOOM',
+    meetingUrl: '',
+    invitationMessage: 'Join via Zoom/Google Meet 5 minutes before scheduled IST slot.'
+  });
+
+  // 7-Category Private Interview Evaluation
   const [evalForm, setEvalForm] = useState({
     scheduleId: '',
-    communicationScore: 8,
-    technicalScore: 8,
-    problemSolvingScore: 8,
-    practicalExperienceScore: 8,
-    projectKnowledgeScore: 8,
-    professionalBehaviorScore: 9,
-    learningAbilityScore: 9,
-    teamworkScore: 9,
+    technicalKnowledge: 8,
+    programmingKnowledge: 8,
+    communication: 8,
+    logicalReasoning: 8,
+    problemSolving: 8,
+    practicalSkills: 8,
+    professionalAttitude: 9,
     strengths: '',
     weaknesses: '',
     interviewNotes: '',
-    recommendation: 'SELECT'
+    recommendation: 'Recommended',
+    selectCandidate: false
   });
 
-  // Status update, Hiring & Messaging
-  const [adminNote, setAdminNote] = useState('');
-  const [rejectionReason, setRejectionReason] = useState('');
-  const [hireForm, setHireForm] = useState({ department: '', jobTitle: '', reportingManager: 'Karthik C.', joiningDate: '2026-12-10' });
-  const [chatText, setChatText] = useState('');
-  const [chatMessages, setChatMessages] = useState([]);
+  // Directory
+  const [dirSearch, setDirSearch] = useState('');
+  const [dirDept, setDirDept] = useState('ALL');
+  const [employees, setEmployees] = useState([]);
+  const [dirDrafts, setDirDrafts] = useState({});
 
-  const [auditReport, setAuditReport] = useState(null);
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const loadApplications = useCallback(async () => {
-    const qs = new URLSearchParams();
-    if (filters.q) qs.set('q', filters.q);
-    if (filters.department !== 'ALL') qs.set('department', filters.department);
-    if (filters.status !== 'ALL') qs.set('status', filters.status);
-    if (filters.skill) qs.set('skill', filters.skill);
-    const res = await apiRequest(`/api/admin/recruitment/applications?${qs.toString()}`);
-    const list = res.applications || [];
-    setApps(list);
-    if (selectedApp) {
-      const updated = list.find((a) => a.id === selectedApp.id);
-      if (updated) setSelectedApp(updated);
-    } else if (list[0]) {
-      setSelectedApp(list[0]);
-    }
-  }, [filters, selectedApp]);
-
-  const loadAllSections = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     try {
-      const [exRes, ivRes, introRes] = await Promise.all([
-        apiRequest('/api/admin/recruitment/exams'),
-        apiRequest('/api/admin/recruitment/interviews'),
-        apiRequest('/api/recruitment/intro-video/meta')
+      const qs = new URLSearchParams();
+      if (filters.q) qs.set('q', filters.q);
+      if (filters.department !== 'ALL') qs.set('department', filters.department);
+      if (filters.stage !== 'ALL') qs.set('stage', filters.stage);
+
+      const dirQs = new URLSearchParams();
+      if (dirSearch) dirQs.set('q', dirSearch);
+      if (dirDept !== 'ALL') dirQs.set('department', dirDept);
+
+      const [ovRes, appsRes, exRes, dirRes] = await Promise.all([
+        apiRequest('/api/coordination/admin/overview').catch(() => null),
+        apiRequest(`/api/coordination/admin/applications?${qs.toString()}`).catch(() => ({ applications: [] })),
+        apiRequest('/api/coordination/admin/examinations').catch(() => ({ exams: [], assignments: [] })),
+        apiRequest(`/api/coordination/admin/directory?${dirQs.toString()}`).catch(() => ({ employees: [] }))
       ]);
-      setExamsData({ exams: exRes.exams || [], attempts: exRes.attempts || [] });
-      if (!newQuestion.examId && exRes.exams?.[0]?.id) {
-        setNewQuestion((p) => ({ ...p, examId: exRes.exams[0].id }));
-      }
-      setInterviews(ivRes.interviews || []);
-      if (!evalForm.scheduleId && ivRes.interviews?.[0]?.id) {
-        setEvalForm((p) => ({ ...p, scheduleId: ivRes.interviews[0].id }));
-      }
-      setIntroMeta(introRes.intro);
-      if (introRes.intro) {
-        setIntroForm((p) => ({
-          ...p,
-          introMessage: introRes.intro.intro_message || '',
-          companyInfo: introRes.intro.company_info || '',
-          companyExpectations: introRes.intro.company_expectations || '',
-          interviewProcedure: introRes.intro.interview_procedure || ''
-        }));
+
+      setOverview(ovRes);
+      const list = appsRes?.applications || [];
+      setApps(list);
+      setExamsData({ exams: exRes?.exams || [], assignments: exRes?.assignments || [] });
+      setEmployees(dirRes?.employees || []);
+
+      if (selectedApp) {
+        const refreshed = list.find((a) => a.id === selectedApp.id);
+        if (refreshed) setSelectedApp(refreshed);
+      } else if (list.length > 0) {
+        setSelectedApp(list[0]);
       }
     } catch (err) {
-      setError(err.message);
-    }
-  }, [evalForm.scheduleId, newQuestion.examId]);
-
-  useEffect(() => {
-    loadApplications();
-  }, [loadApplications]);
-
-  useEffect(() => {
-    loadAllSections();
-  }, [loadAllSections]);
-
-  useEffect(() => {
-    if (!selectedApp?.id) return;
-    apiRequest(`/api/recruitment/messages/${encodeURIComponent(selectedApp.id)}`)
-      .then((res) => setChatMessages(res.messages || []))
-      .catch(() => setChatMessages([]));
-  }, [selectedApp?.id]);
-
-  const handleRunAudit = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      const res = await apiRequest('/api/admin/recruitment/audit', { method: 'POST', body: '{}' });
-      setAuditReport(res);
-      setNotice(`DB Integrity Audit complete. Safety backup created at ${res.summary?.backupFile || 'data/backups'}.`);
-    } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Unable to load recruitment coordination data.');
     } finally {
-      setBusy(false);
+      setLoading(false);
     }
-  };
+  }, [filters, dirSearch, dirDept, selectedApp?.id]);
 
-  const handleStatusChange = async (appId, status) => {
-    setBusy(true);
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const handleStageTransition = async (appId, targetStage) => {
     setError('');
     setNotice('');
-    try {
-      const res = await apiRequest(`/api/admin/recruitment/applications/${encodeURIComponent(appId)}/status`, {
-        method: 'POST',
-        body: JSON.stringify({ status, adminNotes: adminNote, rejectionReason })
-      });
-      setNotice(`Updated ${appId} to ${status}. Applicant notified via email.`);
-      if (res.application) setSelectedApp(res.application);
-      await loadApplications();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSendAdminChat = async (e) => {
-    e.preventDefault();
-    if (!selectedApp?.id || !chatText.trim()) return;
-    const res = await apiRequest(`/api/recruitment/messages/${encodeURIComponent(selectedApp.id)}`, {
-      method: 'POST',
-      body: JSON.stringify({ messageText: chatText })
-    });
-    setChatMessages(res.messages || []);
-    setChatText('');
-  };
-
-  const handleCreateExam = async (e) => {
-    e.preventDefault();
     setBusy(true);
-    setError('');
     try {
-      const res = await apiRequest('/api/admin/recruitment/exams', {
-        method: 'POST',
-        body: JSON.stringify({ actionType: 'CREATE_EXAM', ...newExam })
-      });
-      setNotice(`Examination created: ${res.exam.title} (${res.exam.id}).`);
-      setNewQuestion((p) => ({ ...p, examId: res.exam.id }));
-      setNewExam({ title: '', description: '', department: 'Engineering', durationMinutes: 30, passingMarks: 50, negativeMarking: 0, isPublished: true });
-      await loadAllSections();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleAddQuestion = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const options = newQuestion.optionsText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-      await apiRequest('/api/admin/recruitment/exams', {
-        method: 'POST',
-        body: JSON.stringify({ actionType: 'ADD_QUESTION', ...newQuestion, options })
-      });
-      setNotice('Question added to examination.');
-      setNewQuestion((p) => ({ ...p, questionText: '' }));
-      await loadAllSections();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleGradeAttempt = async (attempt) => {
-    const grades = (attempt.answers || [])
-      .filter((a) => !['MCQ', 'APTITUDE', 'LOGICAL_REASONING'].includes(a.category))
-      .map((a) => ({
-        questionId: a.question_id,
-        marksAwarded: Number(gradingDraft[`${attempt.id}:${a.question_id}`] ?? a.marks_awarded ?? 0),
-        comment: gradingDraft[`${attempt.id}:comment:${a.question_id}`] || 'Evaluated by KARVAN Admin'
-      }));
-    await apiRequest('/api/admin/recruitment/exams', {
-      method: 'POST',
-      body: JSON.stringify({ actionType: 'EVALUATE_ATTEMPT', attemptId: attempt.id, grades, remarks: 'Evaluated & finalized by Administrator.' })
-    });
-    setNotice(`Attempt ${attempt.id} finalized.`);
-    await loadAllSections();
-  };
-
-  const handleIntroVideoFile = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 25 * 1024 * 1024) {
-      setError('Intro video exceeds 25 MB limit.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => setIntroForm((p) => ({ ...p, videoPayload: { name: file.name, dataUrl: String(reader.result || '') } }));
-    reader.readAsDataURL(file);
-  };
-
-  const handleSaveIntroVideo = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const res = await apiRequest('/api/admin/recruitment/intro-video', {
+      const res = await apiRequest(`/api/coordination/admin/applications/${encodeURIComponent(appId)}/stage`, {
         method: 'POST',
         body: JSON.stringify({
-          introMessage: introForm.introMessage,
-          companyInfo: introForm.companyInfo,
-          companyExpectations: introForm.companyExpectations,
-          interviewProcedure: introForm.interviewProcedure,
-          fileName: introForm.videoPayload?.name,
-          videoDataUrl: introForm.videoPayload?.dataUrl
+          stage: targetStage,
+          note: stageNote,
+          rejectionReason: targetStage === 'REJECTED' ? rejectReason : ''
         })
       });
-      setIntroMeta(res.intro);
-      setIntroForm((p) => ({ ...p, videoPayload: null }));
-      setNotice('Founder introduction video & expectations saved.');
+      setStageNote('');
+      setRejectReason('');
+      setNotice(`Application ${appId} moved to ${res.stage}. Notification email dispatched (${res.emailResult?.status || 'RECORDED'}).`);
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Failed to update stage.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleActivateEmployee = async (appId) => {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const res = await apiRequest(`/api/coordination/admin/applications/${encodeURIComponent(appId)}/activate`, {
+        method: 'POST',
+        body: JSON.stringify(activateForm)
+      });
+      setNotice(`Candidate converted in-place to Official Employee ${res.employeeId} (${res.designation}, ${res.department}).`);
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Failed to activate employee account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveExternalExam = async (e) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      await apiRequest('/api/coordination/admin/examinations', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: examForm.id ? 'UPDATE' : 'CREATE',
+          ...examForm
+        })
+      });
+      setNotice(examForm.id ? 'External examination link updated.' : 'External examination link created and assigned.');
+      setExamForm({ id: '', title: '', externalUrl: '', instructions: 'Complete all sections before deadline.', deadlineAt: '', candidateAppIds: [] });
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Unable to save examination.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCloseExam = async (examId) => {
+    setBusy(true);
+    try {
+      await apiRequest('/api/coordination/admin/examinations', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'CLOSE', id: examId })
+      });
+      setNotice('Examination link closed.');
+      await loadAll();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -283,19 +250,45 @@ export default function AdminRecruitmentCenter() {
     }
   };
 
-  const handleScheduleInterview = async (e) => {
-    e.preventDefault();
+  const handleRecordExamResult = async (assignmentId) => {
+    const draft = resultDraft[assignmentId] || {};
     setBusy(true);
     setError('');
     try {
-      const res = await apiRequest('/api/admin/recruitment/interviews/schedule', {
+      await apiRequest('/api/coordination/admin/examinations', {
         method: 'POST',
-        body: JSON.stringify(scheduleForm)
+        body: JSON.stringify({
+          action: 'RECORD_RESULT',
+          assignmentId,
+          score: draft.score !== undefined && draft.score !== '' ? Number(draft.score) : null,
+          maxScore: Number(draft.maxScore || 100),
+          resultStatus: draft.resultStatus || 'PASSED',
+          adminRemarks: draft.adminRemarks || ''
+        })
       });
-      setNotice(`Live WebRTC Interview Room ${res.room.roomCode} created & invitation emailed.`);
-      await Promise.all([loadApplications(), loadAllSections()]);
+      setNotice('Examination result confirmed and candidate stage updated to EXAM_COMPLETED.');
+      await loadAll();
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Unable to record result.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInterviewAction = async (actionPayload) => {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const res = await apiRequest('/api/coordination/admin/interviews', {
+        method: 'POST',
+        body: JSON.stringify(actionPayload)
+      });
+      setNotice(`Interview action "${actionPayload.action || 'SCHEDULE'}" completed${res.emailResult ? ` (Email: ${res.emailResult.status})` : ''}.`);
+      setScheduleForm((prev) => ({ ...prev, scheduleId: '' }));
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Interview scheduling error.');
     } finally {
       setBusy(false);
     }
@@ -303,509 +296,616 @@ export default function AdminRecruitmentCenter() {
 
   const handleSaveEvaluation = async (e) => {
     e.preventDefault();
-    setBusy(true);
     setError('');
+    setNotice('');
+    setBusy(true);
     try {
-      const res = await apiRequest('/api/admin/recruitment/interviews/evaluate', {
+      const res = await apiRequest('/api/coordination/admin/evaluations', {
         method: 'POST',
         body: JSON.stringify(evalForm)
       });
-      setNotice(`9-Category Evaluation saved. Applicant status transitioned to ${res.nextStatus}.`);
-      await Promise.all([loadApplications(), loadAllSections()]);
+      setNotice(`Private 7-category evaluation saved. Candidate status: ${res.nextStage}.`);
+      await loadAll();
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Unable to save evaluation.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleHireApplicant = async (app) => {
+  const handleDirectoryAction = async (empEmail, action) => {
+    const draft = dirDrafts[empEmail] || {};
     setBusy(true);
     setError('');
     try {
-      const res = await apiRequest(`/api/admin/recruitment/applications/${encodeURIComponent(app.id)}/hire`, {
+      await apiRequest('/api/coordination/admin/directory', {
         method: 'POST',
         body: JSON.stringify({
-          department: hireForm.department || app.preferredDepartment,
-          jobTitle: hireForm.jobTitle || app.preferredJobRole,
-          reportingManager: hireForm.reportingManager,
-          joiningDate: hireForm.joiningDate
+          action,
+          email: empEmail,
+          department: draft.department,
+          designation: draft.designation
         })
       });
-      setNotice(`Officially HIRED ${app.fullName} — Employee ID ${res.employeeId} issued!`);
-      await loadApplications();
+      setNotice(`Updated employee ${empEmail} (${action}).`);
+      await loadAll();
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Directory update failed.');
     } finally {
       setBusy(false);
     }
   };
 
-  const inputCls = 'w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600';
+  if (loading && !overview) {
+    return <EnterpriseSkeleton rows={5} />;
+  }
+
+  const stats = overview?.stats || {};
+  const interviews = overview?.upcomingInterviews || [];
+  const emailOutbox = overview?.emailOutbox || [];
+  const auditLogs = overview?.auditLogs || [];
+  const dbHealth = overview?.dbHealth || {};
 
   return (
-    <div className="space-y-6 text-slate-900">
-      {/* Header + DB Integrity Audit */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-extrabold text-slate-900">
-            KARVAN Employee Recruitment, Mock Exams, WebRTC Interviews & Hiring OS
-          </h2>
-          <p className="text-xs text-slate-600 mt-1">
-            Review applications against open vacancies, unlock mock exams, conduct live peer-to-peer WebRTC interviews, score 9 evaluation dimensions, and officially hire verified staff.
-          </p>
-        </div>
+    <div className="kav-ent-compat" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {/* Real SQLite Statistics Banner */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.85rem' }}>
+        <EnterpriseStatCard label="Total Applications" value={stats.totalApplications ?? apps.length} hint={`${stats.pendingApplications ?? 0} pending review`} icon={FileText} tone="blue" />
+        <EnterpriseStatCard label="Shortlisted" value={stats.shortlistedCandidates ?? 0} hint={`${stats.examinationsPending ?? 0} exams pending`} icon={CheckCircle2} tone="emerald" />
+        <EnterpriseStatCard label="Interviews IST" value={stats.interviewsScheduled ?? 0} hint="Approved & scheduled" icon={CalendarClock} tone="violet" />
+        <EnterpriseStatCard label="Selected" value={stats.selectedCandidates ?? 0} hint="Ready for activation" icon={Award} tone="amber" />
+        <EnterpriseStatCard label="Active Employees" value={stats.activeEmployees ?? employees.length} hint={`${stats.upcomingClasses ?? 0} classes • ${stats.pendingTasks ?? 0} tasks`} icon={Users} tone="emerald" />
+      </div>
 
-        <button
-          type="button"
-          disabled={busy}
-          onClick={handleRunAudit}
-          className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-2"
-        >
-          <DatabaseZap className="w-4 h-4 text-emerald-400" /> Backup DB & Run Integrity Audit
+      {/* Section Sub-Navigation */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+          {[
+            { id: 'pipeline', label: `1. Candidates & Pipeline (${apps.length})`, icon: ShieldCheck },
+            { id: 'exams', label: `2. External Exam Links (${examsData.exams.length})`, icon: ExternalLink },
+            { id: 'interviews', label: `3. IST Interviews & Evaluation (${interviews.length})`, icon: Video },
+            { id: 'directory', label: `4. Employee Directory (${employees.length})`, icon: Users },
+            { id: 'telemetry', label: `5. Email Outbox, Audit & DB Health`, icon: Database }
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`kav-ent-btn ${active ? 'kav-ent-btn-primary' : 'kav-ent-btn-ghost'}`}
+                style={{ fontSize: '0.78rem', padding: '0.55rem 0.9rem' }}
+              >
+                <Icon size={14} /> {t.label}
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" onClick={loadAll} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.75rem' }}>
+          <RefreshCw size={13} /> Refresh DB
         </button>
       </div>
 
-      {auditReport?.summary && (
-        <div className="p-4 rounded-2xl bg-slate-900 text-white text-xs flex flex-wrap gap-6 items-center">
-          <span>Users Preserved: <strong>{auditReport.summary.totalUsers}</strong></span>
-          <span>Active Employees: <strong>{auditReport.summary.totalEmployees}</strong></span>
-          <span>Expired OTPs Purged: <strong>{auditReport.summary.expiredOtpsCleaned}</strong></span>
-          <span>Duplicate Emails Flagged: <strong>{auditReport.summary.duplicateApplicationEmailsDetected}</strong></span>
-          <span className="text-emerald-300">Backup Verified</span>
-        </div>
-      )}
+      {error && <EnterpriseToast type="error" message={error} onDismiss={() => setError('')} />}
+      {notice && <EnterpriseToast type="success" message={notice} onDismiss={() => setNotice('')} />}
 
-      {error && <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">{error}</div>}
-      {notice && <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">{notice}</div>}
-
-      {/* Sub-navigation */}
-      <div className="flex flex-wrap gap-2">
-        {[
-          { id: 'applications', label: `1. Applications Review (${apps.length})`, icon: FileText },
-          { id: 'exams', label: `2. Mock Exams & Grading (${examsData.exams.length})`, icon: BookOpen },
-          { id: 'interviews', label: `3. Intro Video & WebRTC Interviews (${interviews.length})`, icon: Video },
-          { id: 'evaluation', label: '4. 9-Category Evaluation', icon: ClipboardCheck },
-          { id: 'onboarding', label: '5. Hired Staff & Onboarding', icon: UserCheck }
-        ].map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border ${
-                subTab === t.id ? 'bg-blue-700 text-white border-blue-700' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" /> {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* SUBTAB 1: APPLICATIONS REVIEW */}
-      {subTab === 'applications' && (
-        <div className="space-y-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+      {/* TAB 1: CANDIDATE PIPELINE & 10 STAGES & ACTIVATION */}
+      {subTab === 'pipeline' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 1fr) minmax(380px, 1.45fr)', gap: '1rem', alignItems: 'start' }}>
+          <EnterpriseCard
+            title="Candidate Applications"
+            subtitle="Search verified applications & inspect 10-stage recruitment pipeline"
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.85rem' }}>
               <input
+                className="kav-ent-input"
+                placeholder="Search name / ID / email..."
                 value={filters.q}
                 onChange={(e) => setFilters((p) => ({ ...p, q: e.target.value }))}
-                placeholder="Search name, email, APP ID..."
-                className={`${inputCls} pl-8`}
               />
-            </div>
-            <input
-              value={filters.skill}
-              onChange={(e) => setFilters((p) => ({ ...p, skill: e.target.value }))}
-              placeholder="Filter skill (e.g. React, Python)"
-              className={inputCls}
-            />
-            <select value={filters.department} onChange={(e) => setFilters((p) => ({ ...p, department: e.target.value }))} className={inputCls}>
-              <option value="ALL">All Departments</option>
-              <option value="Engineering">Engineering</option>
-              <option value="AI Research">AI Research</option>
-              <option value="Cybersecurity">Cybersecurity</option>
-              <option value="Design & UI/UX">Design & UI/UX</option>
-            </select>
-            <select value={filters.status} onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value }))} className={inputCls}>
-              <option value="ALL">All Statuses</option>
-              {ALL_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2 max-h-[680px] overflow-y-auto">
-              {apps.length ? apps.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => setSelectedApp(a)}
-                  className={`w-full text-left p-3.5 rounded-xl border transition ${
-                    selectedApp?.id === a.id ? 'bg-blue-50 border-blue-600' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-xs text-slate-900">{a.fullName}</span>
-                    <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold">{a.status}</span>
-                  </div>
-                  <div className="text-[11px] text-slate-600 mt-0.5">{a.preferredJobRole} • {a.preferredDepartment}</div>
-                  {a.vacancyMatchTop && (
-                    <div className="text-[11px] text-emerald-700 font-semibold mt-1">
-                      Vacancy Fit: {a.vacancyMatchTop.matchPercent}% ({a.vacancyMatchTop.title})
-                    </div>
-                  )}
-                </button>
-              )) : <div className="text-xs text-slate-500 p-4 text-center">No matching submitted applications found.</div>}
+              <select
+                className="kav-ent-select"
+                value={filters.stage}
+                onChange={(e) => setFilters((p) => ({ ...p, stage: e.target.value }))}
+              >
+                <option value="ALL">All Workflow Stages</option>
+                {WORKFLOW_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                <option value="HIRED">Hired / Employee Activated</option>
+              </select>
             </div>
 
-            <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
-              {!selectedApp ? (
-                <div className="text-xs text-slate-500 text-center py-12">Select a candidate application on the left to inspect & review.</div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
-                    <div className="flex items-center gap-3">
-                      {selectedApp.profilePhotoDocId && (
-                        <img
-                          src={`/api/recruitment/documents/${encodeURIComponent(selectedApp.profilePhotoDocId)}`}
-                          alt={selectedApp.fullName}
-                          className="w-14 h-14 rounded-xl object-cover border border-slate-300"
-                        />
-                      )}
-                      <div>
-                        <h3 className="text-lg font-extrabold text-slate-900">{selectedApp.fullName}</h3>
-                        <div className="text-xs text-slate-600">
-                          {selectedApp.id} • {selectedApp.applicantEmail} • {selectedApp.mobileNumber}
-                        </div>
+            {apps.length === 0 ? (
+              <EnterpriseEmptyState icon={Search} title="No Candidate Applications Match" description="Submitted applications appear here immediately." />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', maxHeight: '620px', overflowY: 'auto' }}>
+                {apps.map((a) => {
+                  const isSel = selectedApp?.id === a.id;
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedApp(a);
+                        setScheduleForm((prev) => ({ ...prev, applicationId: a.id }));
+                        setActivateForm((prev) => ({
+                          ...prev,
+                          department: a.preferred_department || 'Engineering',
+                          designation: a.preferred_job_role || 'Software Engineer'
+                        }));
+                      }}
+                      className="kav-ent-card-soft"
+                      style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        borderColor: isSel ? '#3b82f6' : undefined,
+                        backgroundColor: isSel ? 'rgba(37, 99, 235, 0.14)' : undefined
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                        <strong style={{ color: '#fff', fontSize: '0.88rem' }}>{a.full_name}</strong>
+                        <EnterpriseBadge tone={a.workflowStage === 'REJECTED' ? 'rose' : ['SELECTED', 'HIRED'].includes(a.workflowStage) ? 'emerald' : 'blue'}>
+                          {a.workflowStage}
+                        </EnterpriseBadge>
                       </div>
-                    </div>
-                    <span className="px-3 py-1 rounded-xl bg-blue-700 text-white text-xs font-bold">{selectedApp.status}</span>
-                  </div>
+                      <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.25rem' }}>
+                        {a.id} • {a.applicant_email}
+                      </div>
+                      <div style={{ fontSize: '0.73rem', color: '#cbd5e1', marginTop: '0.2rem' }}>
+                        {a.preferred_job_role || 'Candidate'} • {a.preferred_department || 'Engineering'}
+                        {a.interview_approved ? ' • Interview Approved' : ''}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </EnterpriseCard>
 
-                  {/* Portfolio Links & Documents */}
-                  <div className="flex flex-wrap gap-2 text-xs">
-                    {selectedApp.githubUrl && (
-                      <a href={selectedApp.githubUrl} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-100 font-semibold text-slate-800 inline-flex items-center gap-1">
-                        GitHub <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                    {selectedApp.linkedinUrl && (
-                      <a href={selectedApp.linkedinUrl} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-100 font-semibold text-slate-800 inline-flex items-center gap-1">
-                        LinkedIn <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                    {(selectedApp.documents || []).map((doc) => (
+          <EnterpriseCard
+            title={selectedApp ? `${selectedApp.full_name} — ${selectedApp.id}` : 'Select a Candidate'}
+            subtitle={selectedApp ? `${selectedApp.applicant_email} • Stage: ${selectedApp.workflowStage}` : 'Choose a candidate row to review documents and control workflow'}
+          >
+            {!selectedApp ? (
+              <EnterpriseEmptyState icon={ClipboardCheck} title="Select a Candidate Profile" description="Inspect resume, portfolio, skills, 10-stage actions, and employee activation." />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem', fontSize: '0.78rem' }}>
+                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8' }}>Mobile / Location</span><div style={{ color: '#fff', fontWeight: 700 }}>{selectedApp.mobile_number || 'N/A'} • {selectedApp.city || ''}</div></div>
+                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8' }}>Education</span><div style={{ color: '#fff', fontWeight: 700 }}>{selectedApp.education?.highest_qualification || 'N/A'} ({selectedApp.education?.graduation_year || '-'})</div></div>
+                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8' }}>Languages & Skills</span><div style={{ color: '#fff', fontWeight: 700 }}>{selectedApp.skills?.programming_languages || selectedApp.skills?.frontend_skills || 'N/A'}</div></div>
+                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8' }}>Portfolio / GitHub</span><div style={{ color: '#93c5fd', fontWeight: 700 }}>{selectedApp.github_url || selectedApp.portfolio_url || 'N/A'}</div></div>
+                </div>
+
+                {selectedApp.documents?.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                    {selectedApp.documents.map((doc) => (
                       <a
                         key={doc.id}
                         href={`/api/recruitment/documents/${encodeURIComponent(doc.id)}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 font-semibold text-blue-800 inline-flex items-center gap-1"
+                        className="kav-ent-btn kav-ent-btn-ghost"
+                        style={{ fontSize: '0.74rem', textDecoration: 'none' }}
                       >
-                        <FileText className="w-3 h-3" /> {doc.doc_type}: {doc.file_name}
+                        <FileText size={13} /> {doc.doc_type}: {doc.file_name}
                       </a>
                     ))}
                   </div>
+                )}
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
-                    <div><strong>Education:</strong> {selectedApp.education?.highest_qualification} ({selectedApp.education?.college_university})</div>
-                    <div><strong>Experience:</strong> {selectedApp.experience?.is_fresher ? 'Fresher' : `${selectedApp.experience?.previous_company} (${selectedApp.experience?.experience_duration})`}</div>
-                    <div><strong>Core Languages & Stack:</strong> {selectedApp.skills?.programming_languages} | {selectedApp.skills?.frontend_skills} | {selectedApp.skills?.backend_skills}</div>
-                    <div><strong>AI / Cloud / Security:</strong> {selectedApp.skills?.ai_ml_skills} | {selectedApp.skills?.cloud_skills}</div>
-                    <div className="md:col-span-2"><strong>Why KARVAN:</strong> {selectedApp.whyJoinKarvan}</div>
+                {/* 10-Stage Controls */}
+                <div className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#f8fafc' }}>Recruitment Stage Transition & Audit Note</div>
+                  <input
+                    className="kav-ent-input"
+                    placeholder="Administrator review note (recorded in audit timeline)..."
+                    value={stageNote}
+                    onChange={(e) => setStageNote(e.target.value)}
+                  />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'UNDER_REVIEW')} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.73rem' }}>Under Review</button>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SHORTLISTED')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.73rem' }}>Shortlist Candidate</button>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'INTERVIEW_APPROVED')} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.73rem' }}>Approve for Interview</button>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SELECTED')} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.73rem' }}>Mark Selected</button>
                   </div>
-
-                  {/* Admin Decision & Status Control */}
-                  <div className="space-y-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <input value={adminNote} onChange={(e) => setAdminNote(e.target.value)} placeholder="Private Admin Review Note..." className={inputCls} />
-                      <input value={rejectionReason} onChange={(e) => setRejectionReason(e.target.value)} placeholder="Rejection Reason (if rejecting)..." className={inputCls} />
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {['UNDER_REVIEW', 'SHORTLISTED', 'APPROVED_FOR_TEST', 'ADDITIONAL_INFORMATION_REQUIRED', 'REJECTED'].map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleStatusChange(selectedApp.id, st)}
-                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${
-                            st === 'REJECTED' ? 'bg-rose-600 text-white' : 'bg-slate-900 hover:bg-blue-700 text-white'
-                          }`}
-                        >
-                          {st.replace(/_/g, ' ')}
-                        </button>
-                      ))}
-                      {selectedApp.status === 'SELECTED' && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleHireApplicant(selectedApp)}
-                          className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold"
-                        >
-                          Officially Hire & Generate EMP ID
-                        </button>
-                      )}
-                    </div>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    <input
+                      className="kav-ent-input"
+                      placeholder="Rejection reason (if rejecting)..."
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                    />
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'REJECTED')} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.73rem', whiteSpace: 'nowrap' }}>
+                      Reject Application
+                    </button>
                   </div>
+                </div>
 
-                  {/* Direct Admin-to-Candidate Thread */}
-                  <div className="border-t border-slate-200 pt-4 space-y-2">
-                    <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <MessageSquare className="w-3.5 h-3.5 text-blue-700" /> Direct Candidate Messages
+                {/* Single-Account Candidate -> Employee Activation */}
+                {selectedApp.workflowStage !== 'HIRED' && (
+                  <div className="kav-ent-card-soft" style={{ borderColor: 'rgba(16, 185, 129, 0.35)' }}>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#6ee7b7', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <UserCheck size={15} /> Final Approval: Activate Official KAVRON Employee Account (Single-Account Upgrade)
                     </div>
-                    <div className="max-h-32 overflow-y-auto space-y-1.5">
-                      {chatMessages.map((m) => (
-                        <div key={m.id} className="text-xs p-2 rounded-lg bg-slate-50 border border-slate-200">
-                          <strong>{m.sender_role}:</strong> {m.message_text}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.55rem' }}>
+                      <EnterpriseField label="Employee ID (optional auto)">
+                        <input className="kav-ent-input" placeholder="e.g. EMP-1042" value={activateForm.employeeId} onChange={(e) => setActivateForm((p) => ({ ...p, employeeId: e.target.value }))} />
+                      </EnterpriseField>
+                      <EnterpriseField label="Department">
+                        <input className="kav-ent-input" value={activateForm.department} onChange={(e) => setActivateForm((p) => ({ ...p, department: e.target.value }))} />
+                      </EnterpriseField>
+                      <EnterpriseField label="Designation">
+                        <input className="kav-ent-input" value={activateForm.designation} onChange={(e) => setActivateForm((p) => ({ ...p, designation: e.target.value }))} />
+                      </EnterpriseField>
+                      <EnterpriseField label="Joining Date">
+                        <input type="date" className="kav-ent-input" value={activateForm.joiningDate} onChange={(e) => setActivateForm((p) => ({ ...p, joiningDate: e.target.value }))} />
+                      </EnterpriseField>
+                    </div>
+                    <button
+                      disabled={busy}
+                      type="button"
+                      onClick={() => handleActivateEmployee(selectedApp.id)}
+                      className="kav-ent-btn kav-ent-btn-emerald"
+                      style={{ marginTop: '0.75rem', fontSize: '0.78rem' }}
+                    >
+                      <UserCheck size={14} /> Activate Official Employee Account & Send Welcome Email
+                    </button>
+                  </div>
+                )}
+
+                {/* Candidate Audit Timeline */}
+                {selectedApp.history?.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#94a3b8', marginBottom: '0.4rem' }}>Application Timeline History</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '180px', overflowY: 'auto' }}>
+                      {selectedApp.history.map((h) => (
+                        <div key={h.id} style={{ fontSize: '0.73rem', padding: '0.45rem 0.65rem', borderRadius: '8px', backgroundColor: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(148,163,184,0.15)' }}>
+                          <strong style={{ color: '#93c5fd' }}>{h.to_status}</strong> — <span style={{ color: '#cbd5e1' }}>{h.note}</span>
                         </div>
                       ))}
                     </div>
-                    <form onSubmit={handleSendAdminChat} className="flex gap-2">
-                      <input value={chatText} onChange={(e) => setChatText(e.target.value)} placeholder="Send message to candidate..." className={inputCls} />
-                      <button type="submit" className="px-4 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold flex items-center gap-1">
-                        <Send className="w-3.5 h-3.5" /> Send
-                      </button>
-                    </form>
                   </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SUBTAB 2: MOCK EXAMS & MANUAL GRADING */}
-      {subTab === 'exams' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form onSubmit={handleCreateExam} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-            <h3 className="text-sm font-extrabold text-slate-900">Create New Timed Screening Examination</h3>
-            <input required value={newExam.title} onChange={(e) => setNewExam((p) => ({ ...p, title: e.target.value }))} placeholder="Exam Title (e.g. Full-Stack Engineering Test)" className={inputCls} />
-            <input value={newExam.description} onChange={(e) => setNewExam((p) => ({ ...p, description: e.target.value }))} placeholder="Description / Syllabus" className={inputCls} />
-            <div className="grid grid-cols-3 gap-2">
-              <input type="number" value={newExam.durationMinutes} onChange={(e) => setNewExam((p) => ({ ...p, durationMinutes: Number(e.target.value) }))} placeholder="Mins" className={inputCls} />
-              <input type="number" value={newExam.passingMarks} onChange={(e) => setNewExam((p) => ({ ...p, passingMarks: Number(e.target.value) }))} placeholder="Pass Marks" className={inputCls} />
-              <input type="number" step="0.25" value={newExam.negativeMarking} onChange={(e) => setNewExam((p) => ({ ...p, negativeMarking: Number(e.target.value) }))} placeholder="Neg Mark" className={inputCls} />
-            </div>
-            <button disabled={busy} type="submit" className="px-4 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5">
-              <Plus className="w-3.5 h-3.5" /> Create Published Exam
-            </button>
-          </form>
-
-          <form onSubmit={handleAddQuestion} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-            <h3 className="text-sm font-extrabold text-slate-900">Add Question to Examination</h3>
-            <div className="grid grid-cols-2 gap-2">
-              <select required value={newQuestion.examId} onChange={(e) => setNewQuestion((p) => ({ ...p, examId: e.target.value }))} className={inputCls}>
-                <option value="">Select Exam</option>
-                {examsData.exams.map((ex) => <option key={ex.id} value={ex.id}>{ex.title}</option>)}
-              </select>
-              <select value={newQuestion.category} onChange={(e) => setNewQuestion((p) => ({ ...p, category: e.target.value }))} className={inputCls}>
-                <option value="MCQ">MCQ (Auto-Graded)</option>
-                <option value="APTITUDE">Aptitude (Auto-Graded)</option>
-                <option value="LOGICAL_REASONING">Logical Reasoning (Auto-Graded)</option>
-                <option value="PROGRAMMING">Programming (Manual Review)</option>
-                <option value="TECHNICAL">Technical Written (Manual Review)</option>
-              </select>
-            </div>
-            <textarea required rows={2} value={newQuestion.questionText} onChange={(e) => setNewQuestion((p) => ({ ...p, questionText: e.target.value }))} placeholder="Question text..." className={inputCls} />
-            {['MCQ', 'APTITUDE', 'LOGICAL_REASONING'].includes(newQuestion.category) && (
-              <div className="grid grid-cols-2 gap-2">
-                <textarea rows={2} value={newQuestion.optionsText} onChange={(e) => setNewQuestion((p) => ({ ...p, optionsText: e.target.value }))} placeholder="One option per line" className={inputCls} />
-                <input value={newQuestion.correctAnswer} onChange={(e) => setNewQuestion((p) => ({ ...p, correctAnswer: e.target.value }))} placeholder="Exact correct option text" className={inputCls} />
+                )}
               </div>
             )}
-            <div className="flex items-center justify-between gap-2">
-              <input type="number" value={newQuestion.marks} onChange={(e) => setNewQuestion((p) => ({ ...p, marks: Number(e.target.value) }))} className="w-24 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-              <button disabled={busy} type="submit" className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Add Question</button>
-            </div>
-          </form>
+          </EnterpriseCard>
+        </div>
+      )}
 
-          {/* Attempts Review */}
-          <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-900">Candidate Exam Attempts & Subjective Evaluation</h3>
-            {examsData.attempts.length ? examsData.attempts.map((att) => (
-              <div key={att.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
-                <div className="flex flex-wrap justify-between font-bold text-slate-900">
-                  <span>{att.full_name} — {att.exam_title}</span>
-                  <span>Status: {att.status} • Total: {att.total_score}/{att.max_score}</span>
+      {/* TAB 2: EXTERNAL EXAMINATION LINKS & CONFIRMATION */}
+      {subTab === 'exams' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.3fr)', gap: '1rem', alignItems: 'start' }}>
+          <EnterpriseCard title="Create or Update External Exam Link" subtitle="Provide your external assessment URL (HackerRank, Google Forms, etc.) and select eligible candidates.">
+            <form onSubmit={handleSaveExternalExam} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <EnterpriseField label="Examination Title *">
+                <input required className="kav-ent-input" value={examForm.title} onChange={(e) => setExamForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Full-Stack Technical Screening Round 1" />
+              </EnterpriseField>
+              <EnterpriseField label="External Examination URL *">
+                <input required type="url" className="kav-ent-input" value={examForm.externalUrl} onChange={(e) => setExamForm((p) => ({ ...p, externalUrl: e.target.value }))} placeholder="https://forms.gle/... or https://hackerrank.com/..." />
+              </EnterpriseField>
+              <EnterpriseField label="Deadline (IST Date/Time)">
+                <input className="kav-ent-input" value={examForm.deadlineAt} onChange={(e) => setExamForm((p) => ({ ...p, deadlineAt: e.target.value }))} placeholder="e.g. 2026-12-25 18:00 IST" />
+              </EnterpriseField>
+              <EnterpriseField label="Instructions">
+                <textarea rows={2} className="kav-ent-textarea" value={examForm.instructions} onChange={(e) => setExamForm((p) => ({ ...p, instructions: e.target.value }))} />
+              </EnterpriseField>
+              <EnterpriseField label="Select Eligible Candidates (check to assign)">
+                <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.35rem', padding: '0.5rem', borderRadius: '10px', border: '1px solid rgba(148,163,184,0.2)' }}>
+                  {apps.map((a) => (
+                    <label key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.76rem', color: '#e2e8f0', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={examForm.candidateAppIds.includes(a.id)}
+                        onChange={(e) => {
+                          setExamForm((p) => ({
+                            ...p,
+                            candidateAppIds: e.target.checked
+                              ? [...p.candidateAppIds, a.id]
+                              : p.candidateAppIds.filter((x) => x !== a.id)
+                          }));
+                        }}
+                      />
+                      <span>{a.full_name} ({a.id}) — {a.workflowStage}</span>
+                    </label>
+                  ))}
                 </div>
-                {(att.answers || []).map((ans) => (
-                  <div key={ans.id} className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1">
-                    <div className="font-semibold text-slate-800">{ans.category}: {ans.question_text}</div>
-                    <div className="text-slate-600 font-mono">Candidate Answer: {ans.answer_text || '(No answer)'}</div>
-                    {!['MCQ', 'APTITUDE', 'LOGICAL_REASONING'].includes(ans.category) && (
-                      <div className="flex items-center gap-2 pt-1">
-                        <input
-                          type="number"
-                          max={ans.max_marks}
-                          min={0}
-                          value={gradingDraft[`${att.id}:${ans.question_id}`] ?? ans.marks_awarded}
-                          onChange={(e) => setGradingDraft((p) => ({ ...p, [`${att.id}:${ans.question_id}`]: e.target.value }))}
-                          className="w-24 px-2 py-1 rounded border border-slate-300"
-                        />
-                        <span>/ {ans.max_marks} Marks</span>
-                      </div>
+              </EnterpriseField>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button disabled={busy} type="submit" className="kav-ent-btn kav-ent-btn-primary">
+                  <Send size={14} /> {examForm.id ? 'Update Exam Link' : 'Publish & Assign External Exam'}
+                </button>
+                {examForm.id && (
+                  <button type="button" onClick={() => setExamForm({ id: '', title: '', externalUrl: '', instructions: '', deadlineAt: '', candidateAppIds: [] })} className="kav-ent-btn kav-ent-btn-ghost">
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+            </form>
+          </EnterpriseCard>
+
+          <EnterpriseCard title="Published External Exams & Result Confirmation" subtitle="Opening the link only logs OPENED; only Administrator confirms COMPLETED & scores.">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {examsData.exams.map((ex) => (
+                <div key={ex.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <div>
+                    <div style={{ fontWeight: 800, color: '#fff', fontSize: '0.86rem' }}>{ex.title}</div>
+                    <div style={{ fontSize: '0.73rem', color: '#93c5fd' }}>{ex.external_url}</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <EnterpriseBadge tone={ex.status === 'CLOSED' ? 'rose' : 'emerald'}>{ex.status}</EnterpriseBadge>
+                    <button type="button" onClick={() => setExamForm({ id: ex.id, title: ex.title, externalUrl: ex.external_url, instructions: ex.instructions || '', deadlineAt: ex.deadline_at || '', candidateAppIds: [] })} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.72rem', padding: '0.35rem 0.6rem' }}>Edit</button>
+                    {ex.status !== 'CLOSED' && (
+                      <button type="button" onClick={() => handleCloseExam(ex.id)} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.72rem', padding: '0.35rem 0.6rem' }}>Close</button>
                     )}
                   </div>
-                ))}
-                <button type="button" onClick={() => handleGradeAttempt(att)} className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">
-                  Finalize Evaluation & Result
-                </button>
-              </div>
-            )) : <div className="text-xs text-slate-500">No candidate exam attempts recorded yet.</div>}
-          </div>
-        </div>
-      )}
-
-      {/* SUBTAB 3: INTRO VIDEO & LIVE INTERVIEWS */}
-      {subTab === 'interviews' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <form onSubmit={handleSaveIntroVideo} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-              <h3 className="text-sm font-extrabold text-slate-900">Founder Self-Introduction Video & Pre-Interview Brief</h3>
-              <label className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 cursor-pointer text-xs font-bold text-blue-900">
-                <Upload className="w-4 h-4" />
-                <span>{introForm.videoPayload ? `Ready: ${introForm.videoPayload.name}` : introMeta?.hasVideo ? `Current Video: ${introMeta.file_name} (click to replace)` : 'Upload MP4 / WebM Intro Video'}</span>
-                <input type="file" accept="video/mp4,video/webm" className="hidden" onChange={handleIntroVideoFile} />
-              </label>
-              <textarea rows={2} value={introForm.introMessage} onChange={(e) => setIntroForm((p) => ({ ...p, introMessage: e.target.value }))} placeholder="Founder Welcome Message" className={inputCls} />
-              <textarea rows={2} value={introForm.companyInfo} onChange={(e) => setIntroForm((p) => ({ ...p, companyInfo: e.target.value }))} placeholder="KARVAN Company Overview" className={inputCls} />
-              <textarea rows={2} value={introForm.companyExpectations} onChange={(e) => setIntroForm((p) => ({ ...p, companyExpectations: e.target.value }))} placeholder="Company Expectations" className={inputCls} />
-              <button disabled={busy} type="submit" className="px-4 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold">Save Founder Intro Video & Brief</button>
-            </form>
-
-            <form onSubmit={handleScheduleInterview} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                <CalendarClock className="w-4 h-4 text-blue-700" /> Schedule Live WebRTC Interview Room
-              </h3>
-              <select required value={scheduleForm.applicationId} onChange={(e) => setScheduleForm((p) => ({ ...p, applicationId: e.target.value }))} className={inputCls}>
-                <option value="">Select Approved Candidate</option>
-                {apps.filter((a) => !['PENDING_REVIEW', 'REJECTED', 'DRAFT'].includes(a.status)).map((a) => (
-                  <option key={a.id} value={a.id}>{a.fullName} ({a.id} - {a.status})</option>
-                ))}
-              </select>
-              <div className="grid grid-cols-2 gap-2">
-                <input required type="date" value={scheduleForm.scheduledDate} onChange={(e) => setScheduleForm((p) => ({ ...p, scheduledDate: e.target.value }))} className={inputCls} />
-                <input required type="time" value={scheduleForm.scheduledTime} onChange={(e) => setScheduleForm((p) => ({ ...p, scheduledTime: e.target.value }))} className={inputCls} />
-              </div>
-              <textarea rows={2} value={scheduleForm.invitationMessage} onChange={(e) => setScheduleForm((p) => ({ ...p, invitationMessage: e.target.value }))} placeholder="Candidate preparation note..." className={inputCls} />
-              <button disabled={busy} type="submit" className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Create WebRTC Room & Email Candidate</button>
-            </form>
-          </div>
-
-          {activeRoomScheduleId && (
-            <WebRtcInterviewRoom
-              scheduleId={activeRoomScheduleId}
-              onClose={() => setActiveRoomScheduleId('')}
-              onInterviewEnded={loadAllSections}
-            />
-          )}
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-            <h3 className="text-sm font-extrabold text-slate-900">Scheduled & Active Live Interview Rooms</h3>
-            {interviews.map((iv) => (
-              <div key={iv.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs">
-                <div>
-                  <div className="font-bold text-slate-900">{iv.full_name} — {iv.preferred_job_role}</div>
-                  <div className="text-slate-600">{iv.scheduled_date} {iv.scheduled_time} ({iv.timezone}) • Room Code: <strong>{iv.room_code}</strong> • State: {iv.status}</div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveRoomScheduleId(iv.id)}
-                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-blue-700 text-white font-bold flex items-center gap-1.5"
-                >
-                  <Video className="w-3.5 h-3.5" /> Enter WebRTC Room as Admin
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+              ))}
 
-      {/* SUBTAB 4: 9-CATEGORY INTERVIEW EVALUATION */}
-      {subTab === 'evaluation' && (
-        <form onSubmit={handleSaveEvaluation} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-          <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <Award className="w-4 h-4 text-blue-700" /> 9-Category Structured Final Interview Evaluation
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <select required value={evalForm.scheduleId} onChange={(e) => setEvalForm((p) => ({ ...p, scheduleId: e.target.value }))} className={inputCls}>
-              <option value="">Select Interview Session</option>
-              {interviews.map((iv) => <option key={iv.id} value={iv.id}>{iv.full_name} ({iv.scheduled_date} - {iv.room_code})</option>)}
-            </select>
-            <select value={evalForm.recommendation} onChange={(e) => setEvalForm((p) => ({ ...p, recommendation: e.target.value }))} className={inputCls}>
-              <option value="SELECT">SELECT (Advance to Official Hiring)</option>
-              <option value="HOLD">HOLD (Keep Under Consideration)</option>
-              <option value="REJECT">REJECT (Do Not Proceed)</option>
-            </select>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            {[
-              ['communicationScore', '1. Communication'],
-              ['technicalScore', '2. Technical Skill'],
-              ['problemSolvingScore', '3. Problem Solving'],
-              ['practicalExperienceScore', '4. Practical Exp'],
-              ['projectKnowledgeScore', '5. Project Knowledge'],
-              ['professionalBehaviorScore', '6. Professionalism'],
-              ['learningAbilityScore', '7. Learning Ability'],
-              ['teamworkScore', '8. Teamwork']
-            ].map(([field, label]) => (
-              <div key={field}>
-                <label className="block font-bold text-slate-700 mb-1">{label} (/10)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={evalForm[field]}
-                  onChange={(e) => setEvalForm((p) => ({ ...p, [field]: Number(e.target.value) }))}
-                  className={inputCls}
-                />
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <textarea rows={2} value={evalForm.strengths} onChange={(e) => setEvalForm((p) => ({ ...p, strengths: e.target.value }))} placeholder="Key Strengths" className={inputCls} />
-            <textarea rows={2} value={evalForm.weaknesses} onChange={(e) => setEvalForm((p) => ({ ...p, weaknesses: e.target.value }))} placeholder="Areas to Improve" className={inputCls} />
-            <textarea rows={2} value={evalForm.interviewNotes} onChange={(e) => setEvalForm((p) => ({ ...p, interviewNotes: e.target.value }))} placeholder="Overall Behavioral Notes (9th dimension)" className={inputCls} />
-          </div>
-          <button disabled={busy} type="submit" className="px-6 py-2.5 rounded-xl bg-blue-700 text-white text-xs font-bold">
-            Submit Official 9-Category Evaluation
-          </button>
-        </form>
-      )}
-
-      {/* SUBTAB 5: HIRED EMPLOYEES & ONBOARDING */}
-      {subTab === 'onboarding' && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-          <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" /> Official Hiring Queue & Onboarding Tracker
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <input value={hireForm.department} onChange={(e) => setHireForm((p) => ({ ...p, department: e.target.value }))} placeholder="Override Dept (optional)" className={inputCls} />
-            <input value={hireForm.jobTitle} onChange={(e) => setHireForm((p) => ({ ...p, jobTitle: e.target.value }))} placeholder="Override Role (optional)" className={inputCls} />
-            <input value={hireForm.reportingManager} onChange={(e) => setHireForm((p) => ({ ...p, reportingManager: e.target.value }))} placeholder="Reporting Manager" className={inputCls} />
-            <input type="date" value={hireForm.joiningDate} onChange={(e) => setHireForm((p) => ({ ...p, joiningDate: e.target.value }))} className={inputCls} />
-          </div>
-          {apps.filter((a) => ['SELECTED', 'HIRED', 'ONBOARDED'].includes(a.status)).map((a) => (
-            <div key={a.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs">
-              <div>
-                <div className="font-bold text-slate-900">{a.fullName} ({a.preferredJobRole})</div>
-                <div className="text-slate-600">
-                  Status: <strong>{a.status}</strong> {a.employeeProfile?.id ? `• Official ID: ${a.employeeProfile.id}` : ''}
-                  {a.onboarding ? ` • Onboarding: ${a.onboarding.completion_percent}%` : ''}
-                </div>
-              </div>
-              {a.status === 'SELECTED' ? (
-                <button type="button" onClick={() => handleHireApplicant(a)} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold">
-                  Officially Hire & Send Onboarding Email
-                </button>
+              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#f8fafc', marginTop: '0.5rem' }}>Candidate Assignments & Manual Result Confirmation</div>
+              {examsData.assignments.length === 0 ? (
+                <EnterpriseEmptyState icon={Award} title="No External Exam Assignments" description="Assign an external exam link above to track candidate link visits and confirm results." />
               ) : (
-                <span className="inline-flex items-center gap-1 text-emerald-700 font-bold"><CheckCircle2 className="w-4 h-4" /> Official KARVAN Employee</span>
+                examsData.assignments.map((asg) => {
+                  const d = resultDraft[asg.id] || { score: asg.score ?? '', maxScore: asg.max_score || 100, resultStatus: asg.result_status || 'PASSED', adminRemarks: asg.admin_remarks || '' };
+                  return (
+                    <div key={asg.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fff' }}>
+                          {asg.applicant_name || asg.candidate_email} — {asg.exam_title}
+                        </div>
+                        <EnterpriseBadge tone={asg.status === 'COMPLETED' ? 'emerald' : asg.status === 'OPENED' ? 'blue' : 'amber'}>{asg.status}</EnterpriseBadge>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '90px 90px 120px 1fr auto', gap: '0.45rem', alignItems: 'center' }}>
+                        <input type="number" className="kav-ent-input" placeholder="Score" value={d.score} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, score: e.target.value } }))} />
+                        <input type="number" className="kav-ent-input" placeholder="Max" value={d.maxScore} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, maxScore: e.target.value } }))} />
+                        <select className="kav-ent-select" value={d.resultStatus} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, resultStatus: e.target.value } }))}>
+                          <option value="PASSED">PASSED</option>
+                          <option value="FAILED">FAILED</option>
+                          <option value="REVIEW">NEEDS REVIEW</option>
+                        </select>
+                        <input className="kav-ent-input" placeholder="Remarks..." value={d.adminRemarks} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, adminRemarks: e.target.value } }))} />
+                        <button disabled={busy} type="button" onClick={() => handleRecordExamResult(asg.id)} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.73rem' }}>
+                          Confirm Result
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
-          ))}
+          </EnterpriseCard>
+        </div>
+      )}
+
+      {/* TAB 3: IST INTERVIEWS + 7-CATEGORY PRIVATE EVALUATION */}
+      {subTab === 'interviews' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.25fr)', gap: '1rem', alignItems: 'start' }}>
+          <EnterpriseCard title="Schedule Video Interview (Asia/Kolkata IST)" subtitle="Requires Admin Interview Approval & checks IST slot conflicts automatically.">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <EnterpriseField label="Select Candidate *">
+                <select
+                  className="kav-ent-select"
+                  value={scheduleForm.applicationId}
+                  onChange={(e) => setScheduleForm((p) => ({ ...p, applicationId: e.target.value }))}
+                >
+                  <option value="">-- Choose Candidate --</option>
+                  {apps.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.full_name} ({a.id}) — {a.interview_approved ? 'APPROVED' : `NOT APPROVED (${a.workflowStage})`}
+                    </option>
+                  ))}
+                </select>
+              </EnterpriseField>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+                <EnterpriseField label="Date (IST)">
+                  <input type="date" className="kav-ent-input" value={scheduleForm.scheduledDate} onChange={(e) => setScheduleForm((p) => ({ ...p, scheduledDate: e.target.value }))} />
+                </EnterpriseField>
+                <EnterpriseField label="Time (IST 24h)">
+                  <input type="time" className="kav-ent-input" value={scheduleForm.scheduledTime} onChange={(e) => setScheduleForm((p) => ({ ...p, scheduledTime: e.target.value }))} />
+                </EnterpriseField>
+                <EnterpriseField label="Duration (min)">
+                  <input type="number" min={10} max={180} className="kav-ent-input" value={scheduleForm.durationMinutes} onChange={(e) => setScheduleForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
+                </EnterpriseField>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: '0.5rem' }}>
+                <EnterpriseField label="Platform">
+                  <select className="kav-ent-select" value={scheduleForm.meetingPlatform} onChange={(e) => setScheduleForm((p) => ({ ...p, meetingPlatform: e.target.value }))}>
+                    <option value="ZOOM">Zoom</option>
+                    <option value="GOOGLE_MEET">Google Meet</option>
+                    <option value="TEAMS">Microsoft Teams</option>
+                  </select>
+                </EnterpriseField>
+                <EnterpriseField label="Video Meeting URL *">
+                  <input type="url" className="kav-ent-input" placeholder="https://zoom.us/j/..." value={scheduleForm.meetingUrl} onChange={(e) => setScheduleForm((p) => ({ ...p, meetingUrl: e.target.value }))} />
+                </EnterpriseField>
+              </div>
+
+              <EnterpriseField label="Interview Instructions">
+                <textarea rows={2} className="kav-ent-textarea" value={scheduleForm.invitationMessage} onChange={(e) => setScheduleForm((p) => ({ ...p, invitationMessage: e.target.value }))} />
+              </EnterpriseField>
+
+              <button
+                disabled={busy}
+                type="button"
+                onClick={() => handleInterviewAction({
+                  action: scheduleForm.scheduleId ? 'RESCHEDULE' : 'SCHEDULE',
+                  ...scheduleForm
+                })}
+                className="kav-ent-btn kav-ent-btn-primary"
+              >
+                <CalendarClock size={14} /> {scheduleForm.scheduleId ? 'Confirm Reschedule (IST)' : 'Confirm Interview Schedule (IST)'}
+              </button>
+
+              {/* Active Interviews Lifecycle Controls */}
+              <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {interviews.map((iv) => (
+                  <div key={iv.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>{iv.applicant_name || iv.applicant_email}</strong>
+                      <EnterpriseBadge tone={iv.status === 'CANCELLED' || iv.status === 'NO_SHOW' ? 'rose' : 'blue'}>{iv.status}</EnterpriseBadge>
+                    </div>
+                    <div style={{ fontSize: '0.73rem', color: '#cbd5e1' }}>
+                      {iv.scheduled_date} {iv.scheduled_time} IST ({iv.duration_minutes}m) • {iv.meeting_platform}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      <button type="button" onClick={() => setScheduleForm({ scheduleId: iv.id, applicationId: iv.application_id, scheduledDate: iv.scheduled_date, scheduledTime: iv.scheduled_time, durationMinutes: iv.duration_minutes || 30, meetingPlatform: iv.meeting_platform || 'ZOOM', meetingUrl: iv.external_meeting_url || '', invitationMessage: iv.invitation_message || '' })} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>Reschedule</button>
+                      <button type="button" onClick={() => handleInterviewAction({ action: 'SEND_REMINDER', scheduleId: iv.id })} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>Send Reminder</button>
+                      <button type="button" onClick={() => handleInterviewAction({ action: 'COMPLETE', scheduleId: iv.id })} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>Mark Completed</button>
+                      <button type="button" onClick={() => handleInterviewAction({ action: 'NO_SHOW', scheduleId: iv.id })} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>No-Show</button>
+                      <button type="button" onClick={() => handleInterviewAction({ action: 'CANCEL', scheduleId: iv.id })} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>Cancel</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </EnterpriseCard>
+
+          {/* Private 7-Category Evaluation Panel */}
+          <EnterpriseCard title="Private 7-Category Interview Evaluation" subtitle="Only authorized Administrators can view or record private interview evaluations.">
+            <form onSubmit={handleSaveEvaluation} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <EnterpriseField label="Select Interview Record *">
+                <select required className="kav-ent-select" value={evalForm.scheduleId} onChange={(e) => setEvalForm((p) => ({ ...p, scheduleId: e.target.value }))}>
+                  <option value="">-- Choose Interview Session --</option>
+                  {interviews.map((iv) => (
+                    <option key={iv.id} value={iv.id}>{iv.applicant_name || iv.applicant_email} — {iv.scheduled_date} {iv.scheduled_time} IST</option>
+                  ))}
+                </select>
+              </EnterpriseField>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.55rem' }}>
+                {EVAL_CATEGORIES.map((cat) => (
+                  <EnterpriseField key={cat.key} label={`${cat.label} (1-10)`}>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      className="kav-ent-input"
+                      value={evalForm[cat.key]}
+                      onChange={(e) => setEvalForm((p) => ({ ...p, [cat.key]: Number(e.target.value) }))}
+                    />
+                  </EnterpriseField>
+                ))}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.55rem' }}>
+                <EnterpriseField label="Strengths">
+                  <textarea rows={2} className="kav-ent-textarea" value={evalForm.strengths} onChange={(e) => setEvalForm((p) => ({ ...p, strengths: e.target.value }))} />
+                </EnterpriseField>
+                <EnterpriseField label="Weaknesses / Areas to Coach">
+                  <textarea rows={2} className="kav-ent-textarea" value={evalForm.weaknesses} onChange={(e) => setEvalForm((p) => ({ ...p, weaknesses: e.target.value }))} />
+                </EnterpriseField>
+              </div>
+
+              <EnterpriseField label="Private Interview Notes">
+                <textarea rows={2} className="kav-ent-textarea" value={evalForm.interviewNotes} onChange={(e) => setEvalForm((p) => ({ ...p, interviewNotes: e.target.value }))} />
+              </EnterpriseField>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0.6rem', alignItems: 'end' }}>
+                <EnterpriseField label="Final Recommendation">
+                  <select className="kav-ent-select" value={evalForm.recommendation} onChange={(e) => setEvalForm((p) => ({ ...p, recommendation: e.target.value }))}>
+                    {RECOMMENDATIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                </EnterpriseField>
+                <button disabled={busy} type="submit" className="kav-ent-btn kav-ent-btn-emerald">
+                  Save Private Evaluation
+                </button>
+              </div>
+            </form>
+          </EnterpriseCard>
+        </div>
+      )}
+
+      {/* TAB 4: EMPLOYEE DIRECTORY */}
+      {subTab === 'directory' && (
+        <EnterpriseCard title="Official Employee Directory" subtitle="Search active/inactive employees, update department or designation, and manage access.">
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 220px', gap: '0.6rem', marginBottom: '1rem' }}>
+            <input className="kav-ent-input" placeholder="Search by employee ID, name, or email..." value={dirSearch} onChange={(e) => setDirSearch(e.target.value)} />
+            <select className="kav-ent-select" value={dirDept} onChange={(e) => setDirDept(e.target.value)}>
+              <option value="ALL">All Departments</option>
+              <option value="Engineering">Engineering</option>
+              <option value="AI & ML">AI & ML</option>
+              <option value="Operations">Operations</option>
+              <option value="Design">Design</option>
+            </select>
+          </div>
+
+          {employees.length === 0 ? (
+            <EnterpriseEmptyState icon={Users} title="No Employees Match Search" description="Approved candidates converted to employees appear here." />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              {employees.map((emp) => {
+                const draft = dirDrafts[emp.email] || { department: emp.department || 'Engineering', designation: emp.designation || 'Software Engineer' };
+                return (
+                  <div key={emp.email} className="kav-ent-card-soft" style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr auto', gap: '0.6rem', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontWeight: 800, color: '#fff', fontSize: '0.86rem' }}>{emp.name} <span style={{ color: '#93c5fd' }}>({emp.employeeId})</span></div>
+                      <div style={{ fontSize: '0.73rem', color: '#94a3b8' }}>{emp.email} • Joined {emp.joiningDate || 'N/A'}</div>
+                      <div style={{ marginTop: '0.25rem' }}>
+                        <EnterpriseBadge tone={emp.status === 'Active' ? 'emerald' : 'rose'}>{emp.status}</EnterpriseBadge>
+                      </div>
+                    </div>
+                    <input className="kav-ent-input" value={draft.department} onChange={(e) => setDirDrafts((p) => ({ ...p, [emp.email]: { ...draft, department: e.target.value } }))} placeholder="Department" />
+                    <input className="kav-ent-input" value={draft.designation} onChange={(e) => setDirDrafts((p) => ({ ...p, [emp.email]: { ...draft, designation: e.target.value } }))} placeholder="Designation" />
+                    <div style={{ display: 'flex', gap: '0.4rem' }}>
+                      <button disabled={busy} type="button" onClick={() => handleDirectoryAction(emp.email, 'UPDATE_ROLE')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.72rem' }}>Save</button>
+                      <button disabled={busy} type="button" onClick={() => handleDirectoryAction(emp.email, emp.status === 'Active' ? 'DEACTIVATE' : 'ACTIVATE')} className={`kav-ent-btn ${emp.status === 'Active' ? 'kav-ent-btn-danger' : 'kav-ent-btn-emerald'}`} style={{ fontSize: '0.72rem' }}>
+                        {emp.status === 'Active' ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </EnterpriseCard>
+      )}
+
+      {/* TAB 5: EMAIL OUTBOX, AUDIT LOG & DB HEALTH */}
+      {subTab === 'telemetry' && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', alignItems: 'start' }}>
+          <EnterpriseCard title="Automated Email Delivery Outbox" subtitle="Real SMTP/Resend delivery records (only SENT after transport confirmation).">
+            <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '0.6rem' }}>
+              SQLite Engine: <strong style={{ color: '#fff' }}>{dbHealth.dbExists ? 'Healthy' : 'Missing'}</strong> ({dbHealth.dbSizeKb || 0} KB) • Backups: <strong style={{ color: '#6ee7b7' }}>Pre-migration & daily snapshot ready</strong>
+            </div>
+            {emailOutbox.length === 0 ? (
+              <EnterpriseEmptyState icon={Mail} title="No Outbox Records Yet" description="Stage transitions, exam links, interviews, and employee activation emails log delivery here." />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '420px', overflowY: 'auto' }}>
+                {emailOutbox.map((em) => (
+                  <div key={em.id} className="kav-ent-card-soft" style={{ fontSize: '0.75rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ color: '#fff' }}>{em.recipient_email}</strong>
+                      <EnterpriseBadge tone={em.delivery_status === 'SENT' ? 'emerald' : 'rose'}>{em.delivery_status}</EnterpriseBadge>
+                    </div>
+                    <div style={{ color: '#cbd5e1', marginTop: '0.2rem' }}>{em.subject}</div>
+                    {em.error_message && <div style={{ color: '#fca5a5', marginTop: '0.15rem' }}>Error: {em.error_message}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </EnterpriseCard>
+
+          <EnterpriseCard title="Administrative Activity Audit Log" subtitle="Immutable trail recording previous values, new values, and IST timestamps.">
+            {auditLogs.length === 0 ? (
+              <EnterpriseEmptyState icon={Activity} title="No Audit Actions Recorded Yet" description="Every candidate approval, exam confirmation, interview schedule, and activation logs here." />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '450px', overflowY: 'auto' }}>
+                {auditLogs.map((log) => (
+                  <div key={log.id} className="kav-ent-card-soft" style={{ fontSize: '0.74rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#93c5fd', fontWeight: 700 }}>
+                      <span>{log.action} ({log.target_type}:{log.target_id})</span>
+                      <span style={{ color: '#64748b' }}>{log.created_at_ist || log.created_at}</span>
+                    </div>
+                    <div style={{ color: '#cbd5e1', marginTop: '0.2rem' }}>By: {log.admin_email}</div>
+                    {log.new_value_json && <div style={{ color: '#94a3b8', fontSize: '0.71rem', marginTop: '0.15rem' }}>{log.new_value_json}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </EnterpriseCard>
         </div>
       )}
     </div>

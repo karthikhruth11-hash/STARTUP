@@ -65,7 +65,7 @@ export default function EmployeeTrainingAcademy() {
   const sources = portal?.sources || [];
 
   return (
-    <div className="space-y-6">
+    <div className="kav-ent-compat space-y-6">
       {/* Top Separate Training Academy Header + First 10 Free Guarantee */}
       <div className="bg-white border border-amber-300/70 rounded-2xl p-6 shadow-sm flex flex-wrap items-center justify-between gap-4 text-slate-900">
         <div>

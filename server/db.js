@@ -16,13 +16,13 @@ const DEFAULT_DB_DIR = path.resolve(process.cwd(), 'data');
 let dbInstance = null;
 let currentDbPath = null;
 
-function hashPassword(password) {
+export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
   return `${salt}:${derived}`;
 }
 
-function verifyPassword(password, storedHash) {
+export function verifyPassword(password, storedHash) {
   if (!storedHash) return false;
   if (!storedHash.includes(':')) {
     return password === storedHash;
@@ -1459,8 +1459,9 @@ export function registerUserInDb(payload, dbPath = null, env = process.env) {
   }
 
   const isWorker = requestedRoleRaw === 'worker';
-  const id = isWorker ? `usr_wrk_${Date.now().toString().slice(-4)}` : `usr_${crypto.randomInt(1000, 9999)}`;
-  const workerId = isWorker ? `KAV-WRK-${crypto.randomInt(100, 999)}` : null;
+  const requestedEmpId = isWorker ? String(payload.employeeId || payload.workerId || '').trim().toUpperCase() : '';
+  const id = isWorker ? `usr_wrk_${Date.now().toString().slice(-4)}_${crypto.randomInt(10, 99)}` : `usr_${crypto.randomInt(1000, 9999)}`;
+  const workerId = isWorker ? (requestedEmpId || `KAV-WRK-${crypto.randomInt(100, 999)}`) : null;
   const status = isWorker ? 'Pending Approval' : 'Active';
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
@@ -1471,6 +1472,13 @@ export function registerUserInDb(payload, dbPath = null, env = process.env) {
     if (existing) {
       db.exec('ROLLBACK');
       return { ok: false, status: 409, error: `An account with ${cleanEmail} already exists.` };
+    }
+    if (workerId) {
+      const dupEmpId = db.prepare('SELECT id FROM users WHERE UPPER(worker_id) = ?').get(workerId);
+      if (dupEmpId) {
+        db.exec('ROLLBACK');
+        return { ok: false, status: 409, error: `Employee ID "${workerId}" is already assigned. Leave blank for automatic generation or choose another ID.` };
+      }
     }
 
     const tokenClaim = db.prepare(`
@@ -1527,6 +1535,17 @@ export function registerUserInDb(payload, dbPath = null, env = process.env) {
     }
 
     // All normal registered users strictly receive role = 'CLIENT'
+    const extraMeta = {
+      totalOrders: 0,
+      location: payload.location || null,
+      staffWorker: isWorker,
+      designation: isWorker ? String(payload.designation || payload.workerSpecialization || '').trim() : '',
+      qualification: isWorker ? String(payload.qualification || payload.highestQualification || '').trim() : '',
+      experienceLevel: isWorker ? String(payload.experience || payload.experienceLevel || '').trim() : '',
+      skills: Array.isArray(payload.skills)
+        ? payload.skills
+        : String(payload.skills || payload.technicalSkills || '').split(/[,;]+/).map((s) => s.trim()).filter(Boolean)
+    };
     db.prepare(`
       INSERT INTO users (
         id, name, email, phone, password_hash, company, role, worker_id, department,
@@ -1542,7 +1561,7 @@ export function registerUserInDb(payload, dbPath = null, env = process.env) {
       workerId,
       isWorker ? String(payload.workerDepartment || 'Customer Live Chat Support') : null,
       status,
-      JSON.stringify({ totalOrders: 0, location: payload.location || null, staffWorker: isWorker }),
+      JSON.stringify(extraMeta),
       now,
       isWorker ? null : now,
       now
@@ -1731,20 +1750,31 @@ export function updateWorkerStatusInDb(id, { status, workerId, department }, act
   if (!existing) return { ok: false, status: 404, error: 'User not found.' };
 
   const now = new Date().toISOString();
+  const nextRole = String(status) === 'Active' ? 'EMPLOYEE' : existing.role;
   db.prepare(`
-    UPDATE users SET status = ?, worker_id = COALESCE(?, worker_id), department = COALESCE(?, department), updated_at = ? WHERE id = ?
-  `).run(status, workerId || null, department || null, now, id);
+    UPDATE users SET status = ?, role = ?, worker_id = COALESCE(?, worker_id), department = COALESCE(?, department), updated_at = ? WHERE id = ?
+  `).run(status, nextRole, workerId || null, department || null, now, id);
 
   if (String(status) === 'Active') {
     const uRow = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
-    if (uRow && !db.prepare('SELECT id FROM employees WHERE LOWER(email) = LOWER(?)').get(uRow.email)) {
+    if (uRow) {
+      let extra = {};
+      try { extra = JSON.parse(uRow.extra_json || '{}'); } catch { extra = {}; }
       const empId = uRow.worker_id || `EMP-${crypto.randomInt(1000, 9999)}`;
-      db.prepare(`
-        INSERT OR IGNORE INTO employees (id, user_id, name, email, phone, skills_json, qualifications, availability_status, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, '[]', ?, 'AVAILABLE', 'Active', ?, ?)
-      `).run(empId, uRow.id, uRow.name, uRow.email.toLowerCase(), uRow.phone || '', String(uRow.department || 'Engineering'), now, now);
+      const existingEmp = db.prepare('SELECT id FROM employees WHERE LOWER(email) = LOWER(?)').get(uRow.email);
+      if (!existingEmp) {
+        db.prepare(`
+          INSERT OR IGNORE INTO employees (id, user_id, name, email, phone, skills_json, qualifications, availability_status, status, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', 'Active', ?, ?)
+        `).run(empId, uRow.id, uRow.name, uRow.email.toLowerCase(), uRow.phone || '', JSON.stringify(extra.skills || []), String(extra.qualification || uRow.department || 'Engineering'), now, now);
+      } else {
+        db.prepare(`UPDATE employees SET status = 'Active', updated_at = ? WHERE LOWER(email) = LOWER(?)`).run(now, uRow.email);
+      }
     }
     db.prepare(`UPDATE sessions SET role = 'EMPLOYEE' WHERE LOWER(email) = LOWER(?)`).run(existing.email);
+  } else if (String(status) === 'Suspended' || String(status) === 'Rejected') {
+    db.prepare(`UPDATE employees SET status = ? , updated_at = ? WHERE LOWER(email) = LOWER(?)`).run(String(status), now, existing.email);
+    db.prepare(`DELETE FROM sessions WHERE LOWER(email) = LOWER(?)`).run(existing.email);
   }
 
   logAudit(db, actorEmail, 'WORKER_STATUS', `Worker ${id} -> ${status}`);

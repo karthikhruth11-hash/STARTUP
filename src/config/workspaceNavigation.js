@@ -232,19 +232,19 @@ export function getAdminNavigationGroups(counts = {}) {
       items: [
         {
           id: 'recruitment-system',
-          label: 'Recruitment, Exams & Live Interviews',
+          label: 'Recruitment, External Exams & IST Interviews',
           badge: 'Hiring OS',
           badgeTone: 'amber',
-          shortDesc: 'Full KARVAN recruitment suite: review submitted applications & PDFs, run timed mock exams, conduct live WebRTC interviews, score 9-category evaluations, and hire staff.',
-          steps: ['Review candidate profile & PDF resume', 'Approve for Mock Exam -> Schedule Live WebRTC Interview -> Hire & Onboard']
+          shortDesc: '10-stage candidate pipeline: review profiles & resumes, share external exam links & confirm results, approve & schedule IST video interviews, record 7-category evaluations & activate employees.',
+          steps: ['Review candidate profile & shortlist', 'Assign external exam link -> Approve & schedule IST Zoom/Meet interview -> Activate employee']
         },
         {
           id: 'training-academy',
-          label: 'Training Classes & AI Skill Academy',
-          badge: 'First 10 Free',
+          label: 'Training Academy, Zoom Classes & Tasks',
+          badge: 'Founder-Led',
           badgeTone: 'emerald',
-          shortDesc: 'Verify employee profiles & interviews, evaluate language/basics readiness with AI, assign Basics/Advanced tracks (first 10 members ₹0), host Zoom-style live classes & send study sources.',
-          steps: ['Verify profile & interview -> Analyze skills & languages with AI', 'Assign track (Free Seat #1-10) -> Start Zoom-style live class & share sources']
+          shortDesc: 'Coordinate Zoom live classes, publish study materials & external learning resources, assign employee tasks & review submissions, and publish company announcements.',
+          steps: ['Schedule Zoom class link & publish study materials', 'Assign employee tasks & broadcast company announcements']
         },
         {
           id: 'workers',
@@ -304,11 +304,76 @@ export function getAdminNavigationGroups(counts = {}) {
  * Builds structured Employee Workspace navigation groups.
  */
 export function getEmployeeNavigationGroups(counts = {}) {
-  const { projectsCount = 0, payoutsCount = 0 } = counts;
+  const { projectsCount = 0, payoutsCount = 0, examsCount = 0, classesCount = 0, interviewsCount = 0, tasksCount = 0, notificationsCount = 0 } = counts;
   return [
     {
+      id: 'emp-portal-core',
+      title: '1. Employee Portal & Coordination',
+      domain: 'people',
+      items: [
+        {
+          id: 'overview',
+          label: 'Overview',
+          shortDesc: 'Welcome cockpit showing Employee ID, department, designation, account status, upcoming Zoom classes, and important notifications.',
+          steps: ['Review upcoming Zoom training classes & tasks', 'Check company announcements & recruitment status']
+        },
+        {
+          id: 'profile',
+          label: 'My Profile',
+          shortDesc: 'Personal details, educational qualifications, technical skills, uploaded resume, portfolio links & account security.',
+          steps: ['Keep mobile, skills, and photograph updated', 'Change account password or sign out securely']
+        },
+        {
+          id: 'application',
+          label: 'My Application',
+          shortDesc: 'Original candidate application history, 10-stage recruitment timeline, examination & selection status.',
+          steps: ['Track all recruitment milestones & admin notes', 'Download submitted candidate documents']
+        },
+        {
+          id: 'examinations',
+          label: 'My Examinations',
+          badge: examsCount > 0 ? String(examsCount) : null,
+          badgeTone: 'amber',
+          shortDesc: 'Assigned external examination links, instructions, deadlines, and Administrator-confirmed completion results.',
+          steps: ['Open external examination URL on time', 'View confirmed result & Administrator remarks']
+        },
+        {
+          id: 'interviews',
+          label: 'My Interviews',
+          badge: interviewsCount > 0 ? String(interviewsCount) : null,
+          badgeTone: 'blue',
+          shortDesc: 'Scheduled IST video interview dates, times, instructions, direct Zoom/Google Meet Join links & history.',
+          steps: ['Read Founder interview briefing notes', 'Click Join Interview at your scheduled IST time']
+        },
+        {
+          id: 'training',
+          label: 'My Training',
+          badge: classesCount > 0 ? `${classesCount} Classes` : null,
+          badgeTone: 'emerald',
+          shortDesc: 'Upcoming Zoom classes coordinated by Karthik C., direct Join Class links, training notices & shared study materials.',
+          steps: ['Open upcoming Zoom session link on schedule', 'Access assigned PDFs, code repos & external resources']
+        },
+        {
+          id: 'tasks',
+          label: 'My Tasks',
+          badge: tasksCount > 0 ? String(tasksCount) : null,
+          badgeTone: 'amber',
+          shortDesc: 'Assigned engineering/training tasks, deadlines, progress status updates, deliverable link submissions & feedback.',
+          steps: ['Move task IN_PROGRESS -> SUBMITTED', 'Submit GitHub/Vercel link & deliverable summary']
+        },
+        {
+          id: 'notifications',
+          label: 'Notifications',
+          badge: notificationsCount > 0 ? String(notificationsCount) : null,
+          badgeTone: notificationsCount > 0 ? 'rose' : 'neutral',
+          shortDesc: 'Application updates, external exams, IST interview changes, training invites, tasks & company announcements.',
+          steps: ['Stay updated on new announcements', 'Check training or interview schedule changes']
+        }
+      ]
+    },
+    {
       id: 'emp-engineering',
-      title: '1. Project Engineering',
+      title: '2. Project Delivery & Company OS',
       domain: 'delivery',
       items: [
         {
@@ -330,35 +395,13 @@ export function getEmployeeNavigationGroups(counts = {}) {
           label: 'AI Code Guard, Tasks & Attendance',
           shortDesc: 'Clock in/out attendance, submit leave requests, inspect tasks, and run isolated static AI security code scans before pushing.',
           steps: ['Check In at shift start', 'Paste code snippets to scan for XSS/SQLi/leaked keys']
-        }
-      ]
-    },
-    {
-      id: 'emp-os',
-      title: '2. Live Training & Company OS',
-      domain: 'ai',
-      items: [
-        {
-          id: 'training-academy',
-          label: 'Online Training Classes & Study Hub',
-          badge: 'Zoom Live',
-          badgeTone: 'emerald',
-          shortDesc: 'Join face-to-face Zoom/BYJU\'S-style online training classes, view your AI skill & language evaluation, Founding Seat #1-10 Free (₹0) status & study sources.',
-          steps: ['Inspect your verified profile & AI assessment track', 'Join live video classes & complete assigned study sources']
         },
         {
           id: 'department-os',
           label: 'Depts, HR, OKRs & AI Agents',
           shortDesc: 'Track quarterly OKR progress, submit expense claims, collaborate in department meetings, manage CRM leads & run permitted AI agents.',
           steps: ['Update OKR progress (+25%)', 'Submit verified expense receipts or query approved AI Agents']
-        }
-      ]
-    },
-    {
-      id: 'emp-earnings',
-      title: '3. Earnings & Profile',
-      domain: 'finance',
-      items: [
+        },
         {
           id: 'payments',
           label: 'My 30% Share Payouts',
@@ -366,12 +409,6 @@ export function getEmployeeNavigationGroups(counts = {}) {
           badgeTone: 'neutral',
           shortDesc: 'Transparent ledger of all 30% developer share disbursements and UTR transaction references.',
           steps: ['Verify completed project share amounts', 'Track bank transfer reference numbers']
-        },
-        {
-          id: 'profile',
-          label: 'My Skills & Availability',
-          shortDesc: 'Review your verified skill tags, experience profile, and admin matching availability status.',
-          steps: ['Confirm listed technical skills', 'Check availability state for new matches']
         }
       ]
     }

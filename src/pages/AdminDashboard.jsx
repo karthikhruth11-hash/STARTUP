@@ -88,6 +88,7 @@ import AdminOrgOpsOs from '../components/os/AdminOrgOpsOs';
 import CompanyGrowthDashboard from '../components/os/CompanyGrowthDashboard';
 import AdminRecruitmentCenter from '../components/recruitment/AdminRecruitmentCenter';
 import AdminTrainingAcademy from '../components/training/AdminTrainingAcademy';
+import AdminEmployeesEnterprisePanel from '../components/training/AdminEmployeesEnterprisePanel';
 import AdminAutomationHub from '../components/os/AdminAutomationHub';
 
 export default function AdminDashboard() {
@@ -2614,7 +2615,12 @@ export default function AdminDashboard() {
 
         {adminSection === 'training-academy' && <AdminTrainingAcademy />}
 
-        {adminSection === 'workers' && renderWorkerApprovalsDesk()}
+        {adminSection === 'workers' && (
+          <>
+            <AdminEmployeesEnterprisePanel />
+            {renderWorkerApprovalsDesk()}
+          </>
+        )}
 
         {/* ============================================================
             SECTION: AI VOICE AGENT CALL LOGS & TRANSCRIPTS DESK (Audio 2)

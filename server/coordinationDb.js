@@ -1,0 +1,1365 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { isAuthorizedAdminSession, logAudit } from './db.js';
+import { deliverRawEmail } from './otpEngine.js';
+import { getApplicantPortalOverview, listAdminApplications } from './recruitmentDb.js';
+import { listDatabaseBackups } from './backupService.js';
+import {
+  ensureCoordinationSchema,
+  inferWorkflowStageFromApp,
+  STAGE_TO_LEGACY_STATUS,
+  COORDINATION_WORKFLOW_STAGES
+} from './coordinationMigrations.js';
+
+const uid = (p) => `${p}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+function escapeHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function normalizeHttpUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+  } catch { /* invalid */ }
+  return '';
+}
+
+function safeJsonParse(raw, fallback) {
+  try {
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function formatIstTimestamp(dateObj = new Date()) {
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  }).format(dateObj) + ' IST';
+}
+
+export function recordAdminActivity(db, { adminEmail, action, targetType, targetId, previousValue = '', newValue = '' }) {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO coordination_audit_log (id, administrator_email, action, target_type, target_id, previous_value, new_value, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    uid('AUD'),
+    String(adminEmail || 'admin').toLowerCase(),
+    String(action),
+    String(targetType),
+    String(targetId),
+    typeof previousValue === 'string' ? previousValue : JSON.stringify(previousValue ?? ''),
+    typeof newValue === 'string' ? newValue : JSON.stringify(newValue ?? ''),
+    now
+  );
+  logAudit(db, String(adminEmail || 'admin'), action, `${targetType}:${targetId} -> ${typeof newValue === 'string' ? newValue : JSON.stringify(newValue ?? '')}`);
+}
+
+export async function deliverTrackedEmail({
+  db,
+  to,
+  subject,
+  category = 'NOTIFICATION',
+  html,
+  text,
+  relatedId = '',
+  env = process.env,
+  mailTransport = null
+}) {
+  const recipient = String(to || '').trim().toLowerCase();
+  const now = new Date().toISOString();
+  if (!recipient || !recipient.includes('@')) {
+    return { ok: false, deliveryStatus: 'SKIPPED', error: 'Invalid recipient email' };
+  }
+
+  const delivery = await deliverRawEmail({
+    recipientEmail: recipient,
+    subject,
+    html,
+    text,
+    env,
+    mailTransport
+  });
+
+  const outboxId = uid('MAIL');
+  db.prepare(`
+    INSERT INTO email_outbox (id, recipient_email, subject, category, provider, delivery_status, error_message, related_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    outboxId,
+    recipient,
+    subject,
+    category,
+    delivery.provider || '',
+    delivery.ok ? 'SENT' : 'FAILED',
+    delivery.ok ? '' : String(delivery.error || 'Delivery error'),
+    String(relatedId || ''),
+    now
+  );
+
+  return {
+    ok: Boolean(delivery.ok),
+    outboxId,
+    deliveryStatus: delivery.ok ? 'SENT' : 'FAILED',
+    provider: delivery.provider || '',
+    error: delivery.error || ''
+  };
+}
+
+function addCoordNotification(db, { applicationId = '', recipientEmail, title, message, category = 'GENERAL' }) {
+  const email = String(recipientEmail || '').trim().toLowerCase();
+  if (!email) return;
+  let resolvedAppId = applicationId;
+  if (!resolvedAppId) {
+    const appRow = db.prepare(`SELECT id FROM employee_applications WHERE LOWER(applicant_email) = ? LIMIT 1`).get(email);
+    resolvedAppId = appRow?.id || '';
+  }
+  if (!resolvedAppId) return;
+  db.prepare(`
+    INSERT INTO employee_notifications (id, application_id, recipient_email, title, message, category, is_read, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+  `).run(uid('NTF'), resolvedAppId, email, String(title), String(message), String(category), new Date().toISOString());
+}
+
+// ============================================================================
+// 1. RECRUITMENT PIPELINE (10 STAGES + APPROVAL GATE)
+// ============================================================================
+export function listAdminCoordinationApplications(query = {}, dbPath = null) {
+  const db = ensureCoordinationSchema(dbPath);
+  const res = listAdminApplications(query, dbPath);
+  const apps = (res.applications || []).map((app) => {
+    const workflowStage = inferWorkflowStageFromApp(app);
+    const extExams = db.prepare(`
+      SELECT a.*, e.title as exam_title, e.external_url, e.instructions, e.deadline_at, e.status as exam_status
+      FROM external_exam_assignments a
+      JOIN external_examinations e ON e.id = a.exam_id
+      WHERE LOWER(a.candidate_email) = ?
+      ORDER BY a.created_at DESC
+    `).all(String(app.applicant_email || '').toLowerCase());
+
+    const interviews = db.prepare(`
+      SELECT * FROM interview_schedules
+      WHERE application_id = ?
+      ORDER BY created_at DESC
+    `).all(app.id);
+
+    const evaluations = db.prepare(`
+      SELECT * FROM interview_evaluations
+      WHERE application_id = ?
+      ORDER BY created_at DESC
+    `).all(app.id);
+
+    return {
+      ...app,
+      workflowStage,
+      interviewApproved: Boolean(app.interview_approved || ['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(workflowStage)),
+      externalExams: extExams,
+      interviews,
+      evaluations
+    };
+  });
+  return { ok: true, applications: apps, totalCount: apps.length };
+}
+
+export async function adminTransitionCandidateStage(session, appId, payload = {}, dbPath = null, env = process.env, mailTransport = null) {
+  if (!isAuthorizedAdminSession(session, env)) {
+    return { ok: false, status: 403, error: 'Administrator authorization required.' };
+  }
+  const db = ensureCoordinationSchema(dbPath);
+  const existing = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(appId);
+  if (!existing) return { ok: false, status: 404, error: 'Application not found.' };
+
+  const rawTarget = String(payload.workflowStage || payload.stage || payload.status || '').trim().toUpperCase();
+  const stageAliases = {
+    EXAM_ASSIGNED: 'EXAMINATION_ASSIGNED',
+    EXAM_COMPLETED: 'EXAMINATION_COMPLETED'
+  };
+  const targetStage = stageAliases[rawTarget] || rawTarget;
+  if (!COORDINATION_WORKFLOW_STAGES.includes(targetStage)) {
+    return { ok: false, status: 400, error: `Invalid recruitment stage "${targetStage}".` };
+  }
+
+  const prevStage = inferWorkflowStageFromApp(existing);
+  const legacyStatus = STAGE_TO_LEGACY_STATUS[targetStage] || existing.status;
+  const now = new Date().toISOString();
+  const note = String(payload.note || '').trim();
+  const adminNotes = payload.adminNotes !== undefined ? String(payload.adminNotes) : existing.admin_notes;
+  const rejectionReason = targetStage === 'REJECTED' ? String(payload.rejectionReason || note || 'Did not meet current selection requirements.') : existing.rejection_reason;
+  const nextInterviewApproved = targetStage === 'INTERVIEW_APPROVED' || ['INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(targetStage)
+    ? 1
+    : targetStage === 'REJECTED'
+      ? 0
+      : Number(existing.interview_approved || 0);
+
+  db.prepare(`
+    UPDATE employee_applications
+    SET status = ?, workflow_stage = ?, interview_approved = ?, admin_notes = ?, rejection_reason = ?, updated_at = ?
+    WHERE id = ?
+  `).run(legacyStatus, targetStage, nextInterviewApproved, adminNotes, rejectionReason, now, appId);
+
+  db.prepare(`
+    INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(uid('RSH'), appId, prevStage, targetStage, session.email, note || `Stage updated to ${targetStage.replace(/_/g, ' ')}`, now);
+
+  recordAdminActivity(db, {
+    adminEmail: session.email,
+    action: `STAGE_${targetStage}`,
+    targetType: 'APPLICATION',
+    targetId: appId,
+    previousValue: prevStage,
+    newValue: targetStage
+  });
+
+  const friendlyStage = targetStage.replace(/_/g, ' ');
+  addCoordNotification(db, {
+    applicationId: appId,
+    recipientEmail: existing.applicant_email,
+    title: `Application Update: ${friendlyStage}`,
+    message: targetStage === 'REJECTED'
+      ? `Application ${appId} status: REJECTED. Reason: ${rejectionReason}`
+      : `Your application ${appId} is now at stage: ${friendlyStage}. ${note}`,
+    category: 'RECRUITMENT'
+  });
+
+  const emailResult = await deliverTrackedEmail({
+    db,
+    to: existing.applicant_email,
+    subject: `[KARVAN] Application ${appId} Status Update: ${friendlyStage}`,
+    category: 'RECRUITMENT_STATUS',
+    relatedId: appId,
+    html: `<div style="font-family:Arial,sans-serif;padding:20px;background:#0b1220;color:#f8fafc;border-radius:12px;"><h2>Application Update: ${escapeHtml(friendlyStage)}</h2><p>Hello <strong>${escapeHtml(existing.full_name)}</strong>,</p><p>Your application <strong>${escapeHtml(appId)}</strong> has been updated to <strong>${escapeHtml(friendlyStage)}</strong>.</p>${targetStage === 'REJECTED' ? `<p>Feedback: ${escapeHtml(rejectionReason)}</p>` : note ? `<p>Note: ${escapeHtml(note)}</p>` : ''}<p style="color:#94a3b8;font-size:12px;">Sign in to your KARVAN Candidate Dashboard to view your latest timeline.</p></div>`,
+    text: `Hello ${existing.full_name}, your KARVAN application ${appId} is now ${friendlyStage}. ${targetStage === 'REJECTED' ? rejectionReason : note}`,
+    env,
+    mailTransport
+  });
+
+  return {
+    ok: true,
+    stage: targetStage,
+    workflowStage: targetStage,
+    emailSent: emailResult.ok,
+    emailStatus: emailResult.deliveryStatus,
+    emailResult: { status: emailResult.deliveryStatus, ok: emailResult.ok }
+  };
+}
+
+// ============================================================================
+// 2. EXTERNAL EXAMINATION LINK MANAGEMENT (NO INTERNAL TEST ENGINE)
+// ============================================================================
+export async function adminManageExternalExams(session, payload = {}, dbPath = null, env = process.env, mailTransport = null) {
+  if (!isAuthorizedAdminSession(session, env)) {
+    return { ok: false, status: 403, error: 'Administrator authorization required.' };
+  }
+  const db = ensureCoordinationSchema(dbPath);
+  const now = new Date().toISOString();
+  const action = String(payload.action || 'CREATE').toUpperCase();
+
+  if (action === 'CREATE' || action === 'UPDATE') {
+    const title = String(payload.title || '').trim();
+    const externalUrl = normalizeHttpUrl(payload.externalUrl);
+    if (action === 'CREATE' && (!title || !externalUrl)) {
+      return { ok: false, status: 400, error: 'Examination title and a valid https:// external examination URL are required.' };
+    }
+    if (payload.externalUrl !== undefined && !externalUrl) {
+      return { ok: false, status: 400, error: 'Please provide a valid http:// or https:// examination link.' };
+    }
+
+    const examId = action === 'UPDATE' ? String(payload.examId || payload.id || '') : uid('EXL');
+    if (action === 'CREATE') {
+      db.prepare(`
+        INSERT INTO external_examinations (id, title, instructions, external_url, deadline_at, status, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        examId,
+        title,
+        String(payload.instructions || '').trim(),
+        externalUrl,
+        String(payload.deadlineAt || '').trim(),
+        payload.status === 'CLOSED' ? 'CLOSED' : 'PUBLISHED',
+        session.email,
+        now,
+        now
+      );
+      recordAdminActivity(db, {
+        adminEmail: session.email,
+        action: 'EXTERNAL_EXAM_CREATED',
+        targetType: 'EXTERNAL_EXAM',
+        targetId: examId,
+        newValue: { title, externalUrl }
+      });
+    } else {
+      const existing = db.prepare(`SELECT * FROM external_examinations WHERE id = ?`).get(examId);
+      if (!existing) return { ok: false, status: 404, error: 'External examination not found.' };
+      db.prepare(`
+        UPDATE external_examinations
+        SET title = COALESCE(?, title),
+            instructions = COALESCE(?, instructions),
+            external_url = COALESCE(?, external_url),
+            deadline_at = COALESCE(?, deadline_at),
+            status = COALESCE(?, status),
+            updated_at = ?
+        WHERE id = ?
+      `).run(
+        title || null,
+        payload.instructions !== undefined ? String(payload.instructions).trim() : null,
+        externalUrl || null,
+        payload.deadlineAt !== undefined ? String(payload.deadlineAt).trim() : null,
+        payload.status ? String(payload.status).toUpperCase() : null,
+        now,
+        examId
+      );
+      recordAdminActivity(db, {
+        adminEmail: session.email,
+        action: 'EXTERNAL_EXAM_UPDATED',
+        targetType: 'EXTERNAL_EXAM',
+        targetId: examId,
+        previousValue: { title: existing.title, url: existing.external_url, status: existing.status },
+        newValue: { title: title || existing.title, url: externalUrl || existing.external_url, status: payload.status || existing.status }
+      });
+    }
+
+    const appIds = Array.isArray(payload.candidateAppIds) ? payload.candidateAppIds.filter(Boolean) : [];
+    const appEmails = appIds.length > 0
+      ? appIds.map((aid) => db.prepare(`SELECT applicant_email FROM employee_applications WHERE id = ?`).get(String(aid))?.applicant_email).filter(Boolean)
+      : [];
+    const emails = Array.from(new Set(
+      [
+        ...(Array.isArray(payload.candidateEmails) ? payload.candidateEmails : String(payload.candidateEmails || '').split(/[\s,;]+/)),
+        ...appEmails
+      ]
+        .map((e) => String(e || '').trim().toLowerCase())
+        .filter((e) => e.includes('@'))
+    ));
+
+    const examRow = db.prepare(`SELECT * FROM external_examinations WHERE id = ?`).get(examId);
+    for (const email of emails) {
+      const app = db.prepare(`SELECT id, full_name, workflow_stage, status FROM employee_applications WHERE LOWER(applicant_email) = ? ORDER BY updated_at DESC LIMIT 1`).get(email);
+      const userRow = db.prepare(`SELECT name FROM users WHERE LOWER(email) = ?`).get(email);
+      const candName = app?.full_name || userRow?.name || email;
+
+      db.prepare(`
+        INSERT INTO external_exam_assignments (id, exam_id, application_id, candidate_email, candidate_name, status, result_status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'ASSIGNED', 'PENDING', ?, ?)
+        ON CONFLICT(exam_id, candidate_email) DO UPDATE SET updated_at = excluded.updated_at
+      `).run(uid('EXA'), examId, app?.id || '', email, candName, now, now);
+
+      if (app && !['INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED', 'REJECTED'].includes(inferWorkflowStageFromApp(app))) {
+        db.prepare(`UPDATE employee_applications SET status = 'APPROVED_FOR_TEST', workflow_stage = 'EXAMINATION_ASSIGNED', updated_at = ? WHERE id = ?`)
+          .run(now, app.id);
+        db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'EXAMINATION_ASSIGNED', ?, ?, ?)`)
+          .run(uid('RSH'), app.id, inferWorkflowStageFromApp(app), session.email, `Assigned external examination "${examRow.title}"`, now);
+      }
+
+      addCoordNotification(db, {
+        applicationId: app?.id || '',
+        recipientEmail: email,
+        title: `Examination Assigned: ${examRow.title}`,
+        message: `Open your dashboard to view instructions${examRow.deadline_at ? ` (Deadline: ${examRow.deadline_at} IST)` : ''}.`,
+        category: 'EXAMINATION'
+      });
+
+      await deliverTrackedEmail({
+        db,
+        to: email,
+        subject: `[KARVAN] Examination Assigned: ${examRow.title}`,
+        category: 'EXAM_ASSIGNED',
+        relatedId: examId,
+        html: `<div style="font-family:Arial,sans-serif;padding:20px;background:#0b1220;color:#f8fafc;border-radius:12px;"><h2>Examination Assigned: ${escapeHtml(examRow.title)}</h2><p>Hello <strong>${escapeHtml(candName)}</strong>,</p><p>${escapeHtml(examRow.instructions || 'Please complete your assessment using the link below.')}</p><p><strong>Deadline:</strong> ${escapeHtml(examRow.deadline_at || 'See Dashboard')} IST</p><p><a href="${escapeHtml(examRow.external_url)}" style="color:#38bdf8;">Open Examination Link</a></p></div>`,
+        text: `Hello ${candName}, you are assigned the examination "${examRow.title}". Link: ${examRow.external_url} Deadline: ${examRow.deadline_at || 'Check dashboard'}`,
+        env,
+        mailTransport
+      });
+    }
+
+    return { ok: true, exam: examRow };
+  }
+
+  if (action === 'CLOSE') {
+    const examId = String(payload.examId || payload.id || '');
+    db.prepare(`UPDATE external_examinations SET status = 'CLOSED', updated_at = ? WHERE id = ?`).run(now, examId);
+    recordAdminActivity(db, { adminEmail: session.email, action: 'EXTERNAL_EXAM_CLOSED', targetType: 'EXTERNAL_EXAM', targetId: examId, newValue: 'CLOSED' });
+    return { ok: true };
+  }
+
+  if (action === 'RECORD_RESULT') {
+    const assignId = String(payload.assignmentId || '');
+    const row = db.prepare(`SELECT * FROM external_exam_assignments WHERE id = ?`).get(assignId);
+    if (!row) return { ok: false, status: 404, error: 'Examination assignment not found.' };
+
+    const resultStatus = ['PASSED', 'FAILED', 'COMPLETED', 'REVIEW'].includes(String(payload.resultStatus || '').toUpperCase())
+      ? String(payload.resultStatus).toUpperCase()
+      : 'COMPLETED';
+    const numericSummary = payload.score !== null && payload.score !== undefined && payload.score !== ''
+      ? `${Number(payload.score)}/${Number(payload.maxScore || 100)}`
+      : '';
+    const scoreSummary = String(payload.scoreSummary || numericSummary).trim();
+    const adminRemarks = String(payload.adminRemarks || '').trim();
+
+    db.prepare(`
+      UPDATE external_exam_assignments
+      SET status = 'COMPLETED', admin_confirmed_at = ?, result_status = ?, score_summary = ?, admin_remarks = ?, updated_by = ?, updated_at = ?
+      WHERE id = ?
+    `).run(now, resultStatus, scoreSummary, adminRemarks, session.email, now, assignId);
+
+    if (row.application_id) {
+      const app = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(row.application_id);
+      if (app && !['INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(inferWorkflowStageFromApp(app))) {
+        db.prepare(`UPDATE employee_applications SET status = 'TEST_COMPLETED', workflow_stage = 'EXAMINATION_COMPLETED', updated_at = ? WHERE id = ?`)
+          .run(now, row.application_id);
+        db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'EXAMINATION_COMPLETED', ?, ?, ?)`)
+          .run(uid('RSH'), row.application_id, inferWorkflowStageFromApp(app), session.email, `Admin confirmed exam result: ${resultStatus} ${scoreSummary}`, now);
+      }
+    }
+
+    addCoordNotification(db, {
+      applicationId: row.application_id,
+      recipientEmail: row.candidate_email,
+      title: `Examination Result Released: ${resultStatus}`,
+      message: `${scoreSummary ? `Score: ${scoreSummary}. ` : ''}${adminRemarks}`,
+      category: 'EXAMINATION'
+    });
+
+    await deliverTrackedEmail({
+      db,
+      to: row.candidate_email,
+      subject: `[KARVAN] Examination Result Released (${resultStatus})`,
+      category: 'EXAM_RESULT',
+      relatedId: assignId,
+      html: `<p>Your examination status has been confirmed by Founder Karthik C.: <strong>${escapeHtml(resultStatus)}</strong>${scoreSummary ? ` (${escapeHtml(scoreSummary)})` : ''}.</p><p>${escapeHtml(adminRemarks)}</p>`,
+      text: `Examination Result: ${resultStatus} ${scoreSummary}. ${adminRemarks}`,
+      env,
+      mailTransport
+    });
+
+    recordAdminActivity(db, {
+      adminEmail: session.email,
+      action: 'EXTERNAL_EXAM_RESULT_RECORDED',
+      targetType: 'EXAM_ASSIGNMENT',
+      targetId: assignId,
+      previousValue: row.result_status,
+      newValue: `${resultStatus} ${scoreSummary}`
+    });
+
+    return { ok: true, assignment: db.prepare(`SELECT * FROM external_exam_assignments WHERE id = ?`).get(assignId) };
+  }
+
+  return { ok: false, status: 400, error: 'Unsupported external examination action.' };
+}
+
+export function listAdminExternalExams(dbPath = null) {
+  const db = ensureCoordinationSchema(dbPath);
+  const allAssignments = [];
+  const exams = db.prepare(`SELECT * FROM external_examinations ORDER BY created_at DESC`).all().map((ex) => {
+    const asgs = db.prepare(`SELECT * FROM external_exam_assignments WHERE exam_id = ? ORDER BY updated_at DESC`).all(ex.id)
+      .map((a) => ({
+        ...a,
+        exam_title: ex.title,
+        applicant_name: a.candidate_name
+      }));
+    allAssignments.push(...asgs);
+    return { ...ex, assignments: asgs };
+  });
+  return { ok: true, exams, assignments: allAssignments };
+}
+
+export function candidateOpenExternalExam(session, assignmentId, dbPath = null) {
+  if (!session?.email) return { ok: false, status: 401, error: 'Authentication required.' };
+  const db = ensureCoordinationSchema(dbPath);
+  const row = db.prepare(`SELECT a.*, e.external_url, e.status as exam_status FROM external_exam_assignments a JOIN external_examinations e ON e.id = a.exam_id WHERE a.id = ?`).get(assignmentId);
+  if (!row) return { ok: false, status: 404, error: 'Examination assignment not found.' };
+  if (row.candidate_email.toLowerCase() !== String(session.email).toLowerCase()) {
+    return { ok: false, status: 403, error: 'Forbidden.' };
+  }
+  if (row.exam_status === 'CLOSED') {
+    return { ok: false, status: 403, error: 'This examination link has been closed by Administrator.' };
+  }
+
+  const now = new Date().toISOString();
+  // IMPORTANT: Opening external URL NEVER marks COMPLETED! Only records OPENED click timestamp.
+  if (row.status === 'ASSIGNED') {
+    db.prepare(`UPDATE external_exam_assignments SET status = 'OPENED', opened_at = ?, updated_at = ? WHERE id = ?`).run(now, now, assignmentId);
+  } else if (!row.opened_at) {
+    db.prepare(`UPDATE external_exam_assignments SET opened_at = ?, updated_at = ? WHERE id = ?`).run(now, now, assignmentId);
+  }
+
+  return {
+    ok: true,
+    externalUrl: row.external_url,
+    status: row.status === 'COMPLETED' ? 'COMPLETED' : 'OPENED',
+    note: 'External examination opened. Final completion is confirmed by Administrator.'
+  };
+}
+
+// ============================================================================
+// 3. INTERVIEW SCHEDULING (IST, APPROVAL GATE, CONFLICT CHECK) & 7-CAT EVAL
+// ============================================================================
+function parseIstDateTimeMs(dateStr, timeStr) {
+  const mDate = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const mTime = String(timeStr || '').trim().match(/^(\d{2}):(\d{2})/);
+  if (!mDate || !mTime) return null;
+  const iso = `${mDate[1]}-${mDate[2]}-${mDate[3]}T${mTime[1]}:${mTime[2]}:00+05:30`;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? { iso, ms } : null;
+}
+
+export async function adminCoordinateInterview(session, payload = {}, dbPath = null, env = process.env, mailTransport = null) {
+  if (!isAuthorizedAdminSession(session, env)) {
+    return { ok: false, status: 403, error: 'Administrator authorization required.' };
+  }
+  const db = ensureCoordinationSchema(dbPath);
+  const now = new Date().toISOString();
+  const action = String(payload.action || 'SCHEDULE').toUpperCase();
+
+  if (action === 'SCHEDULE' || action === 'RESCHEDULE') {
+    const applicationId = String(payload.applicationId || '');
+    let existingSchedule = payload.scheduleId
+      ? db.prepare(`SELECT * FROM interview_schedules WHERE id = ?`).get(String(payload.scheduleId))
+      : null;
+    const appId = existingSchedule?.application_id || applicationId;
+    const app = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(appId);
+    if (!app) return { ok: false, status: 404, error: 'Candidate application not found.' };
+
+    const stage = inferWorkflowStageFromApp(app);
+    const isApproved = Boolean(
+      app.interview_approved ||
+      ['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(stage)
+    );
+    if (!isApproved) {
+      return { ok: false, status: 403, error: 'Candidate must be marked "Interview Approved" by Administrator before scheduling an interview.' };
+    }
+
+    const meetingUrl = normalizeHttpUrl(payload.meetingUrl || payload.externalMeetingUrl || existingSchedule?.external_meeting_url);
+    if (!meetingUrl) {
+      return { ok: false, status: 400, error: 'Valid Zoom, Google Meet, or Microsoft Teams URL is required.' };
+    }
+    const parsedIst = parseIstDateTimeMs(payload.scheduledDate, payload.scheduledTime);
+    if (!parsedIst) {
+      return { ok: false, status: 400, error: 'Valid interview date (YYYY-MM-DD) and time (HH:MM IST) required.' };
+    }
+    const durationMin = Math.max(10, Math.min(180, Number(payload.durationMinutes || 30)));
+    const newStart = parsedIst.ms;
+    const newEnd = newStart + durationMin * 60_000;
+
+    // Conflict prevention across active schedules in IST
+    const activeOthers = db.prepare(`
+      SELECT id, applicant_email, scheduled_at_iso, duration_minutes
+      FROM interview_schedules
+      WHERE status IN ('SCHEDULED', 'RESCHEDULED') AND id != ?
+    `).all(existingSchedule?.id || '');
+    for (const other of activeOthers) {
+      const oStart = new Date(other.scheduled_at_iso).getTime();
+      if (!Number.isFinite(oStart)) continue;
+      const oEnd = oStart + (Number(other.duration_minutes || 30) * 60_000);
+      if (newStart < oEnd && newEnd > oStart) {
+        return {
+          ok: false,
+          status: 409,
+          error: `Scheduling conflict in IST: overlaps with ${other.applicant_email} (${other.scheduled_at_iso}). Choose another time.`
+        };
+      }
+    }
+
+    const platform = String(payload.meetingPlatform || 'Zoom').trim();
+    const instructions = String(payload.instructions || payload.invitationMessage || 'Join 5 minutes early from a quiet environment with working audio/camera.').trim();
+    let schedId = existingSchedule?.id;
+
+    if (action === 'SCHEDULE' && !existingSchedule) {
+      schedId = uid('INT');
+      db.prepare(`
+        INSERT INTO interview_schedules (
+          id, application_id, applicant_email, admin_email, scheduled_date, scheduled_time,
+          scheduled_at_iso, timezone, status, invitation_message, duration_minutes, meeting_platform,
+          external_meeting_url, instructions, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Asia/Kolkata', 'SCHEDULED', ?, ?, ?, ?, ?, ?, ?)
+      `).run(schedId, app.id, app.applicant_email, session.email, payload.scheduledDate, payload.scheduledTime, parsedIst.iso, instructions, durationMin, platform, meetingUrl, instructions, now, now);
+    } else {
+      db.prepare(`
+        UPDATE interview_schedules
+        SET scheduled_date = ?, scheduled_time = ?, scheduled_at_iso = ?, timezone = 'Asia/Kolkata',
+            status = ?, invitation_message = ?, duration_minutes = ?, meeting_platform = ?,
+            external_meeting_url = ?, instructions = ?, updated_at = ?
+        WHERE id = ?
+      `).run(payload.scheduledDate, payload.scheduledTime, parsedIst.iso, action === 'RESCHEDULE' ? 'RESCHEDULED' : 'SCHEDULED', instructions, durationMin, platform, meetingUrl, instructions, now, schedId);
+    }
+
+    db.prepare(`UPDATE employee_applications SET status = 'INTERVIEW_SCHEDULED', workflow_stage = 'INTERVIEW_SCHEDULED', interview_approved = 1, updated_at = ? WHERE id = ?`)
+      .run(now, app.id);
+    db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'INTERVIEW_SCHEDULED', ?, ?, ?)`)
+      .run(uid('RSH'), app.id, stage, session.email, `${action === 'RESCHEDULE' ? 'Rescheduled' : 'Scheduled'} ${platform} interview for ${payload.scheduledDate} ${payload.scheduledTime} IST`, now);
+
+    recordAdminActivity(db, {
+      adminEmail: session.email,
+      action: action === 'RESCHEDULE' ? 'INTERVIEW_RESCHEDULED' : 'INTERVIEW_SCHEDULED',
+      targetType: 'INTERVIEW',
+      targetId: schedId,
+      previousValue: existingSchedule?.scheduled_at_iso || '',
+      newValue: `${payload.scheduledDate} ${payload.scheduledTime} IST (${meetingUrl})`
+    });
+
+    const label = action === 'RESCHEDULE' ? 'Rescheduled' : 'Scheduled';
+    addCoordNotification(db, {
+      applicationId: app.id,
+      recipientEmail: app.applicant_email,
+      title: `Interview ${label} (${payload.scheduledDate} ${payload.scheduledTime} IST)`,
+      message: `${platform} Link: ${meetingUrl}. Instructions: ${instructions}`,
+      category: 'INTERVIEW'
+    });
+
+    const mailRes = await deliverTrackedEmail({
+      db,
+      to: app.applicant_email,
+      subject: `[KARVAN] Video Interview ${label}: ${payload.scheduledDate} at ${payload.scheduledTime} IST`,
+      category: `INTERVIEW_${action}`,
+      relatedId: schedId,
+      html: `<div style="font-family:Arial,sans-serif;padding:20px;background:#0b1220;color:#f8fafc;border-radius:12px;"><h2>Video Interview ${escapeHtml(label)}</h2><p>Hello <strong>${escapeHtml(app.full_name)}</strong>,</p><p><strong>Date & Time:</strong> ${escapeHtml(payload.scheduledDate)} ${escapeHtml(payload.scheduledTime)} IST (${durationMin} min)</p><p><strong>Platform:</strong> ${escapeHtml(platform)}</p><p><strong>Meeting Link:</strong> <a href="${escapeHtml(meetingUrl)}" style="color:#38bdf8;">${escapeHtml(meetingUrl)}</a></p><p><strong>Instructions:</strong> ${escapeHtml(instructions)}</p></div>`,
+      text: `Video Interview ${label} for ${payload.scheduledDate} ${payload.scheduledTime} IST (${platform}): ${meetingUrl}. Instructions: ${instructions}`,
+      env,
+      mailTransport
+    });
+
+    return { ok: true, schedule: db.prepare(`SELECT * FROM interview_schedules WHERE id = ?`).get(schedId), emailStatus: mailRes.deliveryStatus, emailResult: { status: mailRes.deliveryStatus } };
+  }
+
+  const schedId = String(payload.scheduleId || '');
+  const sched = db.prepare(`SELECT * FROM interview_schedules WHERE id = ?`).get(schedId);
+  if (!sched) return { ok: false, status: 404, error: 'Interview schedule not found.' };
+  const app = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(sched.application_id);
+
+  if (action === 'CANCEL') {
+    const reason = String(payload.reason || 'Cancelled by Administrator.').trim();
+    db.prepare(`UPDATE interview_schedules SET status = 'CANCELLED', updated_at = ? WHERE id = ?`).run(now, schedId);
+    recordAdminActivity(db, { adminEmail: session.email, action: 'INTERVIEW_CANCELLED', targetType: 'INTERVIEW', targetId: schedId, previousValue: sched.status, newValue: reason });
+    addCoordNotification(db, { applicationId: sched.application_id, recipientEmail: sched.applicant_email, title: 'Interview Cancelled', message: reason, category: 'INTERVIEW' });
+    await deliverTrackedEmail({
+      db,
+      to: sched.applicant_email,
+      subject: `[KARVAN] Interview Cancelled (${sched.scheduled_date} ${sched.scheduled_time} IST)`,
+      category: 'INTERVIEW_CANCELLED',
+      relatedId: schedId,
+      html: `<p>Your scheduled interview on <strong>${escapeHtml(sched.scheduled_date)} ${escapeHtml(sched.scheduled_time)} IST</strong> was cancelled.</p><p>Reason: ${escapeHtml(reason)}</p>`,
+      text: `Your interview on ${sched.scheduled_date} ${sched.scheduled_time} IST was cancelled. ${reason}`,
+      env,
+      mailTransport
+    });
+    return { ok: true, schedule: db.prepare(`SELECT * FROM interview_schedules WHERE id = ?`).get(schedId) };
+  }
+
+  if (action === 'COMPLETE' || action === 'NO_SHOW') {
+    const nextSchedStatus = action === 'NO_SHOW' ? 'NO_SHOW' : 'COMPLETED';
+    db.prepare(`UPDATE interview_schedules SET status = ?, no_show_marked = ?, updated_at = ? WHERE id = ?`)
+      .run(nextSchedStatus, action === 'NO_SHOW' ? 1 : 0, now, schedId);
+    if (action === 'COMPLETE' && app) {
+      db.prepare(`UPDATE employee_applications SET status = 'INTERVIEW_COMPLETED', workflow_stage = 'INTERVIEW_COMPLETED', updated_at = ? WHERE id = ?`).run(now, app.id);
+      db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'INTERVIEW_COMPLETED', ?, 'Live interview marked completed', ?)`)
+        .run(uid('RSH'), app.id, inferWorkflowStageFromApp(app), session.email, now);
+    }
+    recordAdminActivity(db, { adminEmail: session.email, action: `INTERVIEW_${nextSchedStatus}`, targetType: 'INTERVIEW', targetId: schedId, previousValue: sched.status, newValue: nextSchedStatus });
+    return { ok: true, schedule: db.prepare(`SELECT * FROM interview_schedules WHERE id = ?`).get(schedId) };
+  }
+
+  if (action === 'SEND_REMINDER') {
+    db.prepare(`UPDATE interview_schedules SET reminder_sent_at = ?, updated_at = ? WHERE id = ?`).run(now, now, schedId);
+    addCoordNotification(db, {
+      applicationId: sched.application_id,
+      recipientEmail: sched.applicant_email,
+      title: `Reminder: Interview on ${sched.scheduled_date} at ${sched.scheduled_time} IST`,
+      message: `Join using: ${sched.external_meeting_url}`,
+      category: 'INTERVIEW'
+    });
+    const mailRes = await deliverTrackedEmail({
+      db,
+      to: sched.applicant_email,
+      subject: `[KARVAN Reminder] Upcoming Interview: ${sched.scheduled_date} ${sched.scheduled_time} IST`,
+      category: 'INTERVIEW_REMINDER',
+      relatedId: schedId,
+      html: `<p>Reminder for your upcoming interview on <strong>${escapeHtml(sched.scheduled_date)} at ${escapeHtml(sched.scheduled_time)} IST</strong>.</p><p>Meeting Link: <a href="${escapeHtml(sched.external_meeting_url)}">${escapeHtml(sched.external_meeting_url)}</a></p>`,
+      text: `Reminder: Your KARVAN interview is on ${sched.scheduled_date} at ${sched.scheduled_time} IST. Link: ${sched.external_meeting_url}`,
+      env,
+      mailTransport
+    });
+    return { ok: true, emailSent: mailRes.ok, emailStatus: mailRes.deliveryStatus };
+  }
+
+  return { ok: false, status: 400, error: 'Unsupported interview action.' };
+}
+
+export async function adminSavePrivateEvaluation(session, payload = {}, dbPath = null, env = process.env, mailTransport = null) {
+  if (!isAuthorizedAdminSession(session, env)) {
+    return { ok: false, status: 403, error: 'Forbidden: Only authorized Administrator can record private evaluations.' };
+  }
+  const db = ensureCoordinationSchema(dbPath);
+  const schedId = String(payload.scheduleId || '');
+  const sched = db.prepare(`SELECT * FROM interview_schedules WHERE id = ?`).get(schedId);
+  if (!sched) return { ok: false, status: 404, error: 'Interview schedule not found.' };
+
+  const clamp = (v) => Math.max(1, Math.min(10, Math.round(Number(v) || 5)));
+  const tech = clamp(payload.technicalKnowledge);
+  const prog = clamp(payload.programmingKnowledge);
+  const comm = clamp(payload.communication);
+  const logic = clamp(payload.logicalReasoning);
+  const prob = clamp(payload.problemSolving);
+  const prac = clamp(payload.practicalSkills);
+  const att = clamp(payload.professionalAttitude);
+  const overall = Number(((tech + prog + comm + logic + prob + prac + att) / 7).toFixed(2));
+
+  const validRecs = new Set([
+    'Strongly Recommended',
+    'Recommended',
+    'Further Evaluation Required',
+    'Not Recommended'
+  ]);
+  const recommendation = validRecs.has(String(payload.recommendation || '').trim())
+    ? String(payload.recommendation).trim()
+    : 'Recommended';
+
+  const now = new Date().toISOString();
+  const id = uid('EVL');
+  db.prepare(`
+    INSERT INTO interview_evaluations (
+      id, schedule_id, application_id, evaluated_by,
+      communication_score, technical_score, problem_solving_score,
+      practical_experience_score, project_knowledge_score, professional_behavior_score,
+      learning_ability_score, teamwork_score,
+      programming_knowledge_score, logical_reasoning_score, practical_skills_score, professional_attitude_score,
+      overall_score, strengths, weaknesses, interview_notes, recommendation, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id, schedId, sched.application_id, session.email,
+    comm, tech, prob, prac, prog, att, logic, att,
+    prog, logic, prac, att,
+    overall,
+    String(payload.strengths || '').trim(),
+    String(payload.weaknesses || '').trim(),
+    String(payload.interviewNotes || '').trim(),
+    recommendation,
+    now
+  );
+
+  db.prepare(`UPDATE interview_schedules SET status = 'COMPLETED', updated_at = ? WHERE id = ?`).run(now, schedId);
+  const nextStage = recommendation === 'Not Recommended'
+    ? 'REJECTED'
+    : (payload.selectCandidate || recommendation === 'Strongly Recommended')
+      ? 'SELECTED'
+      : 'INTERVIEW_COMPLETED';
+  const legacyStatus = STAGE_TO_LEGACY_STATUS[nextStage] || 'INTERVIEW_COMPLETED';
+
+  db.prepare(`UPDATE employee_applications SET status = ?, workflow_stage = ?, updated_at = ? WHERE id = ?`)
+    .run(legacyStatus, nextStage, now, sched.application_id);
+  db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, 'INTERVIEW_SCHEDULED', ?, ?, ?, ?)`)
+    .run(uid('RSH'), sched.application_id, nextStage, session.email, `7-Category Evaluation (${overall}/10): ${recommendation}`, now);
+
+  recordAdminActivity(db, {
+    adminEmail: session.email,
+    action: 'INTERVIEW_EVALUATED',
+    targetType: 'INTERVIEW',
+    targetId: schedId,
+    newValue: { overall, recommendation, nextStage }
+  });
+
+  if (nextStage === 'SELECTED' || nextStage === 'REJECTED') {
+    await deliverTrackedEmail({
+      db,
+      to: sched.applicant_email,
+      subject: nextStage === 'SELECTED' ? '[KARVAN] Congratulations — You Are Selected!' : '[KARVAN] Interview Outcome Update',
+      category: 'INTERVIEW_DECISION',
+      relatedId: sched.application_id,
+      html: nextStage === 'SELECTED'
+        ? `<p>Congratulations! Following your interview, you have been <strong>SELECTED</strong> to join KAVRON. Employee activation & onboarding details will follow shortly.</p>`
+        : `<p>Thank you for interviewing with KAVRON. At this stage your application was not selected.</p>`,
+      text: nextStage === 'SELECTED'
+        ? 'Congratulations! You have been SELECTED following your KAVRON interview.'
+        : 'Thank you for interviewing with KAVRON. Your application was not selected at this time.',
+      env,
+      mailTransport
+    });
+  }
+
+  return { ok: true, evaluation: db.prepare(`SELECT * FROM interview_evaluations WHERE id = ?`).get(id), nextStage };
+}
+
+// ============================================================================
+// 4. SINGLE-ACCOUNT CANDIDATE -> EMPLOYEE ACTIVATION & DIRECTORY
+// ============================================================================
+export async function adminActivateEmployeeFromCandidate(session, appId, payload = {}, dbPath = null, env = process.env, mailTransport = null) {
+  if (!isAuthorizedAdminSession(session, env)) {
+    return { ok: false, status: 403, error: 'Administrator authorization required.' };
+  }
+  const db = ensureCoordinationSchema(dbPath);
+  const app = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(appId);
+  if (!app) return { ok: false, status: 404, error: 'Application not found.' };
+
+  const cleanEmail = String(app.applicant_email || '').trim().toLowerCase();
+  const userRow = db.prepare(`SELECT * FROM users WHERE LOWER(email) = ?`).get(cleanEmail);
+  if (!userRow) {
+    return { ok: false, status: 404, error: 'No verified user account found for candidate email.' };
+  }
+
+  const empId = String(payload.employeeId || userRow.worker_id || `EMP-${crypto.randomInt(1000, 9999)}`).trim().toUpperCase();
+  const dupId = db.prepare(`SELECT id, email FROM users WHERE UPPER(worker_id) = ? AND LOWER(email) != ?`).get(empId, cleanEmail);
+  if (dupId) {
+    return { ok: false, status: 409, error: `Employee ID ${empId} is already assigned to ${dupId.email}.` };
+  }
+
+  const department = String(payload.department || app.preferred_department || 'Engineering').trim();
+  const designation = String(payload.designation || app.preferred_job_role || 'Software Engineer').trim();
+  const joiningDate = String(payload.joiningDate || new Date().toISOString().slice(0, 10)).trim();
+  const now = new Date().toISOString();
+
+  const extra = safeJsonParse(userRow.extra_json, {});
+  extra.designation = designation;
+  extra.joiningDate = joiningDate;
+  extra.sourceApplicationId = app.id;
+
+  const appSkillsRow = db.prepare(`SELECT * FROM employee_skills WHERE application_id = ?`).get(app.id) || {};
+  const skills = Array.from(new Set(
+    [appSkillsRow.programming_languages, appSkillsRow.frontend_skills, appSkillsRow.backend_skills, appSkillsRow.database_skills, appSkillsRow.ai_ml_skills, ...(Array.isArray(extra.skills) ? extra.skills : [])]
+      .filter(Boolean)
+      .join(',')
+      .split(/[,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  ));
+  extra.skills = skills;
+
+  db.exec('BEGIN');
+  try {
+    // Convert EXISTING user account in place — ZERO duplicate authentication accounts!
+    db.prepare(`
+      UPDATE users
+      SET role = 'EMPLOYEE', status = 'Active', worker_id = ?, department = ?, extra_json = ?, updated_at = ?
+      WHERE id = ?
+    `).run(empId, department, JSON.stringify(extra), now, userRow.id);
+
+    db.prepare(`UPDATE sessions SET role = 'EMPLOYEE' WHERE LOWER(email) = ?`).run(cleanEmail);
+
+    db.prepare(`
+      INSERT INTO employees (id, user_id, name, email, phone, skills_json, experience_years, qualifications, availability_status, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 1, '', 'AVAILABLE', 'Active', ?, ?)
+      ON CONFLICT(email) DO UPDATE SET id=excluded.id, status='Active', skills_json=excluded.skills_json, updated_at=excluded.updated_at
+    `).run(empId, userRow.id, app.full_name, cleanEmail, app.mobile_number || userRow.phone || '', JSON.stringify(skills), now, now);
+
+    db.prepare(`
+      INSERT INTO employee_profiles (id, application_id, user_id, email, full_name, department, job_title, reporting_manager, hired_by, hired_at, status, designation, joining_date, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'Karthik C.', ?, ?, 'ACTIVE', ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET department=excluded.department, job_title=excluded.job_title, designation=excluded.designation, joining_date=excluded.joining_date, status='ACTIVE', updated_at=excluded.updated_at
+    `).run(empId, app.id, userRow.id, cleanEmail, app.full_name, department, designation, session.email, now, designation, joiningDate, now);
+
+    db.prepare(`UPDATE employee_applications SET status = 'HIRED', workflow_stage = 'HIRED', updated_at = ? WHERE id = ?`).run(now, app.id);
+    db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'HIRED', ?, ?, ?)`)
+      .run(uid('RSH'), app.id, inferWorkflowStageFromApp(app), session.email, `Activated official employee account ${empId} (${designation}, ${department})`, now);
+
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw err;
+  }
+
+  recordAdminActivity(db, {
+    adminEmail: session.email,
+    action: 'EMPLOYEE_ACTIVATED',
+    targetType: 'EMPLOYEE',
+    targetId: empId,
+    previousValue: inferWorkflowStageFromApp(app),
+    newValue: { empId, department, designation, joiningDate }
+  });
+
+  addCoordNotification(db, {
+    applicationId: app.id,
+    recipientEmail: cleanEmail,
+    title: `Employee Account Activated — ${empId}`,
+    message: `Welcome! You are active as ${designation} in ${department} (Joining: ${joiningDate}). Log in to open your Employee Dashboard.`,
+    category: 'ONBOARDING'
+  });
+
+  const emailRes = await deliverTrackedEmail({
+    db,
+    to: cleanEmail,
+    subject: `[KARVAN] Employee Account Activated — Official ID ${empId}`,
+    category: 'EMPLOYEE_ACTIVATION',
+    relatedId: empId,
+    html: `<div style="font-family:Arial,sans-serif;padding:22px;background:#0b1220;color:#f8fafc;border-radius:12px;"><h2>Welcome to KARVAN, ${escapeHtml(app.full_name)}!</h2><p>Your candidate account has been officially converted and activated as a KARVAN Employee.</p><p><strong>Employee ID:</strong> ${escapeHtml(empId)}<br/><strong>Department:</strong> ${escapeHtml(department)}<br/><strong>Designation:</strong> ${escapeHtml(designation)}<br/><strong>Joining Date:</strong> ${escapeHtml(joiningDate)}</p><p>Sign in with your existing verified email or password to access your Employee Dashboard.</p></div>`,
+    text: `Welcome to KARVAN ${app.full_name}! Employee ID: ${empId}, Department: ${department}, Designation: ${designation}, Joining Date: ${joiningDate}.`,
+    env,
+    mailTransport
+  });
+
+  return { ok: true, employeeId: empId, userId: userRow.id, emailSent: emailRes.ok, emailStatus: emailRes.deliveryStatus };
+}
+
+export function adminManageDirectory(session, query = {}, actionPayload = null, dbPath = null, env = process.env) {
+  if (!isAuthorizedAdminSession(session, env)) {
+    return { ok: false, status: 403, error: 'Forbidden: Only authorized Administrator can inspect or update the Employee Directory.' };
+  }
+  const db = ensureCoordinationSchema(dbPath);
+  const now = new Date().toISOString();
+
+  const dirEmail = actionPayload?.targetEmail || actionPayload?.email;
+  if (actionPayload && dirEmail) {
+    const email = String(dirEmail).trim().toLowerCase();
+    const userRow = db.prepare(`SELECT * FROM users WHERE LOWER(email) = ?`).get(email);
+    if (!userRow) return { ok: false, status: 404, error: 'Employee record not found.' };
+
+    const extra = safeJsonParse(userRow.extra_json, {});
+    const prev = { status: userRow.status, department: userRow.department, designation: extra.designation || '' };
+
+    const nextDept = actionPayload.department !== undefined ? String(actionPayload.department).trim() : userRow.department;
+    const nextDesig = actionPayload.designation !== undefined ? String(actionPayload.designation).trim() : (extra.designation || '');
+    const dirAct = String(actionPayload.action || '').toUpperCase();
+    const nextStatus = actionPayload.active !== undefined
+      ? (actionPayload.active ? 'Active' : 'Inactive')
+      : dirAct === 'DEACTIVATE'
+        ? 'Inactive'
+        : dirAct === 'ACTIVATE'
+          ? 'Active'
+          : userRow.status;
+
+    extra.designation = nextDesig;
+    db.prepare(`UPDATE users SET department = ?, status = ?, role = CASE WHEN ? = 'Active' THEN 'EMPLOYEE' ELSE role END, extra_json = ?, updated_at = ? WHERE id = ?`)
+      .run(nextDept, nextStatus, nextStatus, JSON.stringify(extra), now, userRow.id);
+    db.prepare(`UPDATE employees SET status = ?, updated_at = ? WHERE LOWER(email) = ?`).run(nextStatus, now, email);
+    db.prepare(`UPDATE employee_profiles SET department = ?, designation = ?, job_title = ?, status = ?, updated_at = ? WHERE LOWER(email) = ?`)
+      .run(nextDept, nextDesig, nextDesig, nextStatus === 'Active' ? 'ACTIVE' : 'INACTIVE', now, email);
+    if (nextStatus !== 'Active') {
+      db.prepare(`DELETE FROM sessions WHERE LOWER(email) = ?`).run(email);
+    }
+
+    recordAdminActivity(db, {
+      adminEmail: session.email,
+      action: 'DIRECTORY_UPDATED',
+      targetType: 'EMPLOYEE',
+      targetId: email,
+      previousValue: prev,
+      newValue: { status: nextStatus, department: nextDept, designation: nextDesig }
+    });
+  }
+
+  const users = db.prepare(`SELECT * FROM users WHERE role = 'EMPLOYEE' OR worker_id IS NOT NULL ORDER BY created_at DESC`).all();
+  const profiles = db.prepare(`SELECT * FROM employee_profiles`).all();
+  const empRows = db.prepare(`SELECT * FROM employees`).all();
+  const profByEmail = new Map(profiles.map((p) => [String(p.email).toLowerCase(), p]));
+  const empByEmail = new Map(empRows.map((e) => [String(e.email).toLowerCase(), e]));
+
+  const search = String(query.q || '').trim().toLowerCase();
+  const deptFilter = String(query.department || 'ALL').trim();
+
+  const employees = users.map((u) => {
+    const email = String(u.email).toLowerCase();
+    const prof = profByEmail.get(email);
+    const emp = empByEmail.get(email);
+    const extra = safeJsonParse(u.extra_json, {});
+    return {
+      userId: u.id,
+      employeeId: prof?.id || u.worker_id || emp?.id || 'UNASSIGNED',
+      name: prof?.full_name || u.name,
+      email,
+      phone: u.phone || emp?.phone || '',
+      photoDataUrl: prof?.photo_data_url || extra.profilePhotoDataUrl || '',
+      department: prof?.department || u.department || 'Engineering',
+      designation: prof?.designation || prof?.job_title || extra.designation || 'Software Engineer',
+      skills: Array.from(new Set([...(Array.isArray(extra.skills) ? extra.skills : []), ...(safeJsonParse(emp?.skills_json, []))])),
+      joiningDate: prof?.joining_date || extra.joiningDate || String(u.created_at || '').slice(0, 10),
+      status: u.status
+    };
+  }).filter((item) => {
+    const matchQ = !search || item.name.toLowerCase().includes(search) || item.email.includes(search) || item.employeeId.toLowerCase().includes(search);
+    const matchDept = !deptFilter || deptFilter === 'ALL' || item.department === deptFilter;
+    return matchQ && matchDept;
+  });
+
+  return { ok: true, employees };
+}
+
+// ============================================================================
+// 5. EMPLOYEE TASK MANAGEMENT & COMPANY ANNOUNCEMENTS
+// ============================================================================
+export async function adminManageTasks(session, payload = {}, dbPath = null, env = process.env, mailTransport = null) {
+  if (!isAuthorizedAdminSession(session, env)) return { ok: false, status: 403, error: 'Administrator authorization required.' };
+  const db = ensureCoordinationSchema(dbPath);
+  const now = new Date().toISOString();
+  const action = String(payload.action || 'CREATE').toUpperCase();
+
+  if (action === 'CREATE') {
+    const title = String(payload.title || '').trim();
+    let assignees = [];
+    const directAssignee = String(payload.assignedToEmail || payload.assignedEmail || '').trim().toLowerCase();
+    if (directAssignee.includes('@')) assignees.push(directAssignee);
+    if (assignees.length === 0 && payload.department) {
+      const deptRows = db.prepare(`SELECT LOWER(email) as em FROM users WHERE role = 'EMPLOYEE' AND status = 'Active' AND LOWER(department) = LOWER(?)`).all(String(payload.department).trim());
+      assignees = deptRows.map((r) => r.em).filter(Boolean);
+    }
+    if (!title || assignees.length === 0) {
+      return { ok: false, status: 400, error: 'Task title and valid employee email (or active department) are required.' };
+    }
+    let lastCreated = null;
+    for (const assignee of assignees) {
+      const id = uid('TSK');
+      db.prepare(`
+        INSERT INTO coordination_tasks (id, title, description, instructions, priority, deadline_at, assigned_to_email, assigned_by, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ASSIGNED', ?, ?)
+      `).run(
+        id, title, String(payload.description || '').trim(), String(payload.instructions || '').trim(),
+        String(payload.priority || 'MEDIUM').toUpperCase(), String(payload.deadlineAt || '').trim(),
+        assignee, session.email, now, now
+      );
+      recordAdminActivity(db, { adminEmail: session.email, action: 'TASK_ASSIGNED', targetType: 'TASK', targetId: id, newValue: `${assignee}: ${title}` });
+      addCoordNotification(db, { recipientEmail: assignee, title: `New Task Assigned: ${title}`, message: payload.description || 'Check My Tasks tab.', category: 'TASK' });
+      await deliverTrackedEmail({
+        db,
+        to: assignee,
+        subject: `[KARVAN] New Task Assigned: ${title}`,
+        category: 'TASK_ASSIGNED',
+        relatedId: id,
+        html: `<p>You have been assigned a new task: <strong>${escapeHtml(title)}</strong></p><p>${escapeHtml(payload.description || '')}</p><p><strong>Priority:</strong> ${escapeHtml(payload.priority || 'MEDIUM')} &bull; <strong>Deadline:</strong> ${escapeHtml(payload.deadlineAt || 'TBD')} IST</p>`,
+        text: `New Task Assigned: ${title}. Priority: ${payload.priority || 'MEDIUM'}. Deadline: ${payload.deadlineAt || 'TBD'}`,
+        env,
+        mailTransport
+      });
+      lastCreated = db.prepare(`SELECT * FROM coordination_tasks WHERE id = ?`).get(id);
+    }
+    return { ok: true, task: lastCreated };
+  }
+
+  if (action === 'REVIEW') {
+    const taskId = String(payload.taskId || '');
+    const existing = db.prepare(`SELECT * FROM coordination_tasks WHERE id = ?`).get(taskId);
+    if (!existing) return { ok: false, status: 404, error: 'Task not found.' };
+    const nextStatus = ['COMPLETED', 'REVISIONS_REQUIRED', 'UNDER_REVIEW'].includes(String(payload.status || '').toUpperCase())
+      ? String(payload.status).toUpperCase()
+      : 'COMPLETED';
+    db.prepare(`UPDATE coordination_tasks SET status = ?, admin_feedback = ?, reviewed_by = ?, updated_at = ? WHERE id = ?`)
+      .run(nextStatus, String(payload.adminFeedback || '').trim(), session.email, now, taskId);
+    recordAdminActivity(db, { adminEmail: session.email, action: 'TASK_REVIEWED', targetType: 'TASK', targetId: taskId, previousValue: existing.status, newValue: nextStatus });
+    addCoordNotification(db, { recipientEmail: existing.assigned_to_email, title: `Task ${nextStatus}: ${existing.title}`, message: payload.adminFeedback || `Marked ${nextStatus} by Admin.`, category: 'TASK' });
+    return { ok: true, task: db.prepare(`SELECT * FROM coordination_tasks WHERE id = ?`).get(taskId) };
+  }
+
+  return { ok: false, status: 400, error: 'Unsupported task action.' };
+}
+
+export function employeeUpdateTask(session, taskId, payload = {}, dbPath = null) {
+  if (!session?.email) return { ok: false, status: 401, error: 'Authentication required.' };
+  const db = ensureCoordinationSchema(dbPath);
+  const task = db.prepare(`SELECT * FROM coordination_tasks WHERE id = ?`).get(taskId);
+  if (!task) return { ok: false, status: 404, error: 'Task not found.' };
+  if (task.assigned_to_email.toLowerCase() !== String(session.email).toLowerCase()) {
+    return { ok: false, status: 403, error: 'Forbidden: Task belongs to another employee.' };
+  }
+
+  const allowedEmpStatuses = new Set(['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED']);
+  const nextStatus = payload.status && allowedEmpStatuses.has(String(payload.status).toUpperCase())
+    ? String(payload.status).toUpperCase()
+    : task.status;
+
+  const rawProjectUrl = payload.projectUrl !== undefined ? payload.projectUrl : payload.submissionUrl;
+  const rawNotes = payload.deliverableNotes !== undefined ? payload.deliverableNotes : payload.deliverableNote;
+  const projectUrl = rawProjectUrl !== undefined ? (normalizeHttpUrl(rawProjectUrl) || String(rawProjectUrl).trim()) : task.project_url;
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE coordination_tasks
+    SET status = ?, project_url = ?, deliverable_notes = COALESCE(?, deliverable_notes),
+        attachment_name = COALESCE(?, attachment_name), attachment_data = COALESCE(?, attachment_data), updated_at = ?
+    WHERE id = ?
+  `).run(
+    nextStatus,
+    projectUrl,
+    rawNotes !== undefined ? String(rawNotes).trim() : null,
+    payload.attachmentName !== undefined ? String(payload.attachmentName).trim() : null,
+    payload.attachmentData !== undefined ? String(payload.attachmentData).slice(0, 2 * 1024 * 1024) : null,
+    now,
+    taskId
+  );
+
+  const updated = db.prepare(`SELECT * FROM coordination_tasks WHERE id = ?`).get(taskId);
+  return { ok: true, task: { ...updated, assigned_email: updated.assigned_to_email, submission_url: updated.project_url, deliverable_note: updated.deliverable_notes } };
+}
+
+export async function adminPublishAnnouncement(session, payload = {}, dbPath = null, env = process.env, mailTransport = null) {
+  if (!isAuthorizedAdminSession(session, env)) return { ok: false, status: 403, error: 'Administrator authorization required.' };
+  const db = ensureCoordinationSchema(dbPath);
+  const title = String(payload.title || '').trim();
+  const body = String(payload.body || payload.content || '').trim();
+  if (!title || !body) return { ok: false, status: 400, error: 'Announcement title and message body are required.' };
+
+  const category = String(payload.category || 'GENERAL').toUpperCase();
+  const audienceType = String(payload.audienceType || 'ALL').toUpperCase();
+  const targetDepartment = String(payload.targetDepartment || (audienceType === 'DEPARTMENT' ? payload.audienceTarget : '') || '').trim();
+  const rawTargets = payload.targetEmails !== undefined ? payload.targetEmails : (audienceType === 'SELECTED' ? payload.audienceTarget : []);
+  const targetEmails = Array.from(new Set(
+    (Array.isArray(rawTargets) ? rawTargets : String(rawTargets || '').split(/[\s,;]+/))
+      .map((e) => String(e || '').trim().toLowerCase())
+      .filter((e) => e.includes('@'))
+  ));
+
+  const id = uid('ANN');
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO company_announcements (id, title, body, category, audience_type, target_department, target_emails_json, created_by, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, title, body, category, audienceType, targetDepartment, JSON.stringify(targetEmails), session.email, now);
+
+  // Resolve target employee emails for in-app notification + optional email
+  let recipients = [];
+  if (audienceType === 'SELECTED') {
+    recipients = targetEmails;
+  } else if (audienceType === 'DEPARTMENT' && targetDepartment) {
+    recipients = db.prepare(`SELECT LOWER(email) as em FROM users WHERE role = 'EMPLOYEE' AND status = 'Active' AND LOWER(department) = LOWER(?)`).all(targetDepartment).map((r) => r.em);
+  } else {
+    recipients = db.prepare(`SELECT LOWER(email) as em FROM users WHERE role = 'EMPLOYEE' AND status = 'Active'`).all().map((r) => r.em);
+  }
+
+  for (const em of recipients) {
+    addCoordNotification(db, { recipientEmail: em, title: `[${category}] ${title}`, message: body, category });
+    if (payload.sendEmail) {
+      await deliverTrackedEmail({
+        db,
+        to: em,
+        subject: `[KARVAN Announcement] ${title}`,
+        category: 'ANNOUNCEMENT',
+        relatedId: id,
+        html: `<h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p>`,
+        text: `${title}\n\n${body}`,
+        env,
+        mailTransport
+      });
+    }
+  }
+
+  recordAdminActivity(db, { adminEmail: session.email, action: 'ANNOUNCEMENT_PUBLISHED', targetType: 'ANNOUNCEMENT', targetId: id, newValue: `${audienceType}: ${title}` });
+  return { ok: true, announcement: db.prepare(`SELECT * FROM company_announcements WHERE id = ?`).get(id), notifiedCount: recipients.length };
+}
+
+// ============================================================================
+// 6. FOUNDER TRAINING CLASSES NOTIFICATION HOOK + OVERVIEW + EMPLOYEE PORTAL
+// ============================================================================
+export async function adminNotifyClassInvite({ session, trainingClass, dbPath = null, env = process.env, mailTransport = null }) {
+  const db = ensureCoordinationSchema(dbPath);
+  const emails = safeJsonParse(trainingClass.assigned_emails_json, []);
+  const targets = emails.length > 0
+    ? emails
+    : db.prepare(`SELECT LOWER(email) as em FROM users WHERE role = 'EMPLOYEE' AND status = 'Active'`).all().map((r) => r.em);
+
+  for (const em of targets) {
+    addCoordNotification(db, {
+      recipientEmail: em,
+      title: `Training Class: ${trainingClass.title}`,
+      message: `${trainingClass.class_date || ''} ${trainingClass.start_time || ''} IST • Zoom: ${trainingClass.external_meeting_url || 'Dashboard'}`,
+      category: 'TRAINING'
+    });
+    await deliverTrackedEmail({
+      db,
+      to: em,
+      subject: `[KARVAN Training] ${trainingClass.title} (${trainingClass.class_date || ''} ${trainingClass.start_time || ''} IST)`,
+      category: 'TRAINING_CLASS',
+      relatedId: trainingClass.id,
+      html: `<p>Founder Karthik C. scheduled a live training class: <strong>${escapeHtml(trainingClass.title)}</strong></p><p><strong>Subject:</strong> ${escapeHtml(trainingClass.subject || '')}<br/><strong>Date/Time:</strong> ${escapeHtml(trainingClass.class_date || '')} ${escapeHtml(trainingClass.start_time || '')} IST (${trainingClass.duration_minutes || 60} mins)</p>${trainingClass.external_meeting_url ? `<p><strong>Zoom Link:</strong> <a href="${escapeHtml(trainingClass.external_meeting_url)}">${escapeHtml(trainingClass.external_meeting_url)}</a></p>` : ''}`,
+      text: `Training Class: ${trainingClass.title} on ${trainingClass.class_date || ''} ${trainingClass.start_time || ''} IST. Link: ${trainingClass.external_meeting_url || 'Dashboard'}`,
+      env,
+      mailTransport
+    });
+  }
+  recordAdminActivity(db, { adminEmail: session.email, action: 'CLASS_NOTIFIED', targetType: 'TRAINING_CLASS', targetId: trainingClass.id, newValue: `${targets.length} recipients` });
+}
+
+export function getAdminCoordinationOverview(session, dbPath = null, env = process.env) {
+  if (!isAuthorizedAdminSession(session, env)) return { ok: false, status: 403, error: 'Administrator authorization required.' };
+  const db = ensureCoordinationSchema(dbPath);
+
+  const apps = db.prepare(`SELECT id, status, workflow_stage, interview_approved, full_name, applicant_email, preferred_department, preferred_job_role, created_at FROM employee_applications WHERE is_draft = 0 ORDER BY created_at DESC`).all();
+  const extAssignments = db.prepare(`SELECT * FROM external_exam_assignments`).all();
+  const interviews = db.prepare(`SELECT * FROM interview_schedules ORDER BY scheduled_at_iso ASC`).all();
+  const evaluations = db.prepare(`SELECT * FROM interview_evaluations ORDER BY created_at DESC LIMIT 50`).all();
+  const employees = db.prepare(`SELECT id, name, email, department, worker_id, status FROM users WHERE role = 'EMPLOYEE'`).all();
+  const classes = db.prepare(`SELECT * FROM training_classes ORDER BY scheduled_at ASC`).all();
+  const sources = db.prepare(`SELECT * FROM training_sources ORDER BY created_at DESC`).all();
+  const tasks = db.prepare(`SELECT * FROM coordination_tasks ORDER BY updated_at DESC`).all()
+    .map((t) => ({ ...t, assigned_email: t.assigned_to_email, submission_url: t.project_url, deliverable_note: t.deliverable_notes }));
+  const announcements = db.prepare(`SELECT * FROM company_announcements ORDER BY created_at DESC LIMIT 30`).all()
+    .map((a) => ({ ...a, content: a.body }));
+  const emailOutbox = db.prepare(`SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT 50`).all();
+  const auditLogs = db.prepare(`SELECT * FROM coordination_audit_log ORDER BY created_at DESC LIMIT 60`).all()
+    .map((l) => ({
+      ...l,
+      admin_email: l.administrator_email,
+      new_value_json: l.new_value,
+      created_at_ist: formatIstTimestamp(new Date(l.created_at))
+    }));
+
+  const stages = apps.map((a) => inferWorkflowStageFromApp(a));
+  const stats = {
+    totalApplications: apps.length,
+    pendingApplications: stages.filter((s) => s === 'APPLICATION_RECEIVED' || s === 'UNDER_REVIEW').length,
+    shortlistedCandidates: stages.filter((s) => s === 'SHORTLISTED').length,
+    examinationsPending: extAssignments.filter((x) => x.status !== 'COMPLETED').length,
+    interviewsScheduled: interviews.filter((i) => i.status === 'SCHEDULED' || i.status === 'RESCHEDULED').length,
+    selectedCandidates: stages.filter((s) => s === 'SELECTED').length,
+    activeEmployees: employees.filter((e) => e.status === 'Active').length,
+    upcomingClasses: classes.filter((c) => c.status === 'SCHEDULED' || c.status === 'LIVE').length,
+    pendingTasks: tasks.filter((t) => t.status !== 'COMPLETED').length,
+    failedEmailsCount: emailOutbox.filter((m) => m.delivery_status === 'FAILED').length
+  };
+
+  let backups = [];
+  try { backups = listDatabaseBackups(dbPath); } catch { backups = []; }
+  let dbSizeKb = 0;
+  try {
+    if (dbPath && fs.existsSync(dbPath)) {
+      dbSizeKb = Math.round(fs.statSync(dbPath).size / 1024);
+    }
+  } catch {}
+
+  return {
+    ok: true,
+    stats,
+    recentRegistrations: apps.slice(0, 8).map((a) => ({ ...a, workflowStage: inferWorkflowStageFromApp(a) })),
+    upcomingInterviews: interviews.filter((i) => i.status === 'SCHEDULED' || i.status === 'RESCHEDULED').slice(0, 10),
+    interviews,
+    evaluations,
+    upcomingClasses: classes.filter((c) => c.status !== 'CANCELLED' && c.status !== 'ENDED').slice(0, 10),
+    classes,
+    sources,
+    tasks,
+    announcements,
+    emailOutbox,
+    auditLogs,
+    dbHealth: { dbExists: true, dbSizeKb, backupsCount: backups.length },
+    systemHealth: {
+      dbConnected: true,
+      serverTimeIst: formatIstTimestamp(new Date()),
+      backupsCount: backups.length,
+      latestBackup: backups[0]?.fileName || null,
+      failedEmailsCount: stats.failedEmailsCount
+    }
+  };
+}
+
+export function getEmployeeCoordinationPortal(session, dbPath = null) {
+  if (!session?.email) return { ok: false, status: 401, error: 'Authentication required.' };
+  const db = ensureCoordinationSchema(dbPath);
+  const email = String(session.email).trim().toLowerCase();
+
+  const userRow = db.prepare(`SELECT id, name, email, phone, company, role, worker_id, department, status, is_verified, extra_json, created_at FROM users WHERE LOWER(email) = ?`).get(email) || null;
+  const empRow = db.prepare(`SELECT * FROM employees WHERE LOWER(email) = ?`).get(email) || null;
+  const profileRow = db.prepare(`SELECT * FROM employee_profiles WHERE LOWER(email) = ?`).get(email) || null;
+  const extra = safeJsonParse(userRow?.extra_json, {});
+
+  const portalRec = getApplicantPortalOverview(session, dbPath);
+  const app = portalRec?.application || null;
+
+  const profile = {
+    employeeId: profileRow?.id || userRow?.worker_id || empRow?.id || session.user_id,
+    name: profileRow?.full_name || empRow?.name || userRow?.name || session.name,
+    email,
+    phone: empRow?.phone || userRow?.phone || app?.mobile_number || '',
+    department: profileRow?.department || userRow?.department || app?.preferred_department || 'Engineering',
+    designation: profileRow?.designation || profileRow?.job_title || extra.designation || app?.preferred_job_role || 'Software Engineer',
+    joiningDate: profileRow?.joining_date || extra.joiningDate || String(userRow?.created_at || '').slice(0, 10),
+    accountStatus: userRow?.status || 'Active',
+    location: extra.location || [app?.city, app?.state].filter(Boolean).join(', '),
+    qualification: extra.qualification || app?.education?.highest_qualification || '',
+    collegeUniversity: app?.education?.college_university || '',
+    graduationYear: app?.education?.graduation_year || '',
+    skills: Array.from(new Set([...(Array.isArray(extra.skills) ? extra.skills : []), ...(safeJsonParse(empRow?.skills_json, []))])),
+    portfolioUrl: app?.portfolio_url || '',
+    githubUrl: app?.github_url || '',
+    linkedinUrl: app?.linkedin_url || '',
+    resumeDoc: (app?.documents || []).find((d) => d.doc_type === 'RESUME_PDF') || null,
+    photoDataUrl: profileRow?.photo_data_url || extra.profilePhotoDataUrl || ''
+  };
+
+  const externalExams = db.prepare(`
+    SELECT a.*, e.title, e.instructions, e.external_url, e.deadline_at, e.status as exam_status
+    FROM external_exam_assignments a
+    JOIN external_examinations e ON e.id = a.exam_id
+    WHERE LOWER(a.candidate_email) = ?
+    ORDER BY a.created_at DESC
+  `).all(email);
+
+  const interviews = db.prepare(`
+    SELECT id, application_id, scheduled_date, scheduled_time, scheduled_at_iso, timezone, status,
+           duration_minutes, meeting_platform, external_meeting_url, instructions, invitation_message, updated_at
+    FROM interview_schedules
+    WHERE LOWER(applicant_email) = ?
+    ORDER BY scheduled_at_iso DESC
+  `).all(email);
+
+  const classes = db.prepare(`SELECT * FROM training_classes ORDER BY class_date ASC, start_time ASC`).all()
+    .filter((c) => {
+      if (c.status === 'CANCELLED' || c.is_published === 0) return false;
+      const assigned = safeJsonParse(c.assigned_emails_json, []).map((x) => x.toLowerCase());
+      if (assigned.length > 0) return assigned.includes(email);
+      return true;
+    });
+
+  const studyMaterials = db.prepare(`SELECT * FROM training_sources ORDER BY created_at DESC`).all()
+    .filter((s) => {
+      if (s.is_published === 0) return false;
+      const assigned = safeJsonParse(s.assigned_emails_json, []).map((x) => x.toLowerCase());
+      if (assigned.length > 0) return assigned.includes(email);
+      return true;
+    });
+
+  const tasks = db.prepare(`SELECT * FROM coordination_tasks WHERE LOWER(assigned_to_email) = ? ORDER BY updated_at DESC`).all(email)
+    .map((t) => ({ ...t, assigned_email: t.assigned_to_email, submission_url: t.project_url, deliverable_note: t.deliverable_notes }));
+
+  const announcements = db.prepare(`SELECT * FROM company_announcements ORDER BY created_at DESC LIMIT 30`).all()
+    .map((a) => ({ ...a, content: a.body }))
+    .filter((ann) => {
+      if (ann.audience_type === 'ALL') return true;
+      if (ann.audience_type === 'DEPARTMENT') {
+        return String(ann.target_department || '').trim().toLowerCase() === String(profile.department || '').trim().toLowerCase();
+      }
+      if (ann.audience_type === 'SELECTED') {
+        const ems = safeJsonParse(ann.target_emails_json, []).map((x) => x.toLowerCase());
+        return ems.includes(email);
+      }
+      return false;
+    });
+
+  const notifications = db.prepare(`
+    SELECT * FROM employee_notifications
+    WHERE LOWER(recipient_email) = ?
+    ORDER BY created_at DESC LIMIT 40
+  `).all(email);
+
+  return {
+    ok: true,
+    user: {
+      id: userRow?.id,
+      email,
+      name: profile.name,
+      role: userRow?.role || session.role,
+      employeeId: profile.employeeId,
+      department: profile.department,
+      designation: profile.designation,
+      status: profile.accountStatus
+    },
+    profile,
+    application: app ? { ...app, workflowStage: inferWorkflowStageFromApp(app) } : null,
+    history: app?.history || [],
+    externalExams,
+    interviews,
+    classes,
+    materials: studyMaterials,
+    studyMaterials,
+    tasks,
+    announcements,
+    notifications
+  };
+}
+

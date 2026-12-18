@@ -523,7 +523,7 @@ export default function WebRtcInterviewRoom({ scheduleId, onClose, onInterviewEn
   }
 
   return (
-    <div className="bg-slate-950 text-white rounded-2xl border border-amber-400/35 overflow-hidden shadow-2xl">
+    <div className="kav-ent-compat bg-slate-950 text-white rounded-2xl border border-amber-400/35 overflow-hidden shadow-2xl">
       {/* Header Status Bar */}
       <div className="px-5 py-3.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">

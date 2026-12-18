@@ -669,6 +669,91 @@ export function getApplicantPortalOverview(session, dbPath = null) {
   };
 }
 
+const OBJECTIVE_CATEGORIES = new Set(['MCQ', 'MSQ', 'TRUE_FALSE', 'APTITUDE', 'LOGICAL_REASONING']);
+
+function normalizeMsqTokens(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return [];
+  if (s.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(s);
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean).sort();
+    } catch { /* fallback */ }
+  }
+  return s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).sort();
+}
+
+function isObjectiveAnswerMatch(category, submittedRaw, correctRaw) {
+  const cat = String(category || 'MCQ').toUpperCase();
+  if (cat === 'MSQ') {
+    const a = normalizeMsqTokens(submittedRaw);
+    const b = normalizeMsqTokens(correctRaw);
+    return b.length > 0 && a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  return String(submittedRaw || '').trim().toLowerCase() === String(correctRaw || '').trim().toLowerCase();
+}
+
+function ensureEmployeeExamContext(db, sessionEmail, fallbackName = '') {
+  const email = String(sessionEmail || '').trim().toLowerCase();
+  if (!email) return { eligible: false, application: null, department: '' };
+
+  let app = db.prepare(`SELECT * FROM employee_applications WHERE LOWER(applicant_email) = ?`).get(email) || null;
+  const userRow = db.prepare(`SELECT id, name, email, phone, role, status, department, worker_id FROM users WHERE LOWER(email) = ?`).get(email) || null;
+  const empRow = db.prepare(`SELECT id, name, email, phone, status, qualifications FROM employees WHERE LOWER(email) = ?`).get(email) || null;
+  const profileRow = db.prepare(`SELECT id, department, job_title, status FROM employee_profiles WHERE LOWER(email) = ?`).get(email) || null;
+
+  const isActiveEmployee = Boolean(
+    (userRow && String(userRow.role || '').toUpperCase() === 'EMPLOYEE' && userRow.status === 'Active') ||
+    (empRow && empRow.status === 'Active') ||
+    (profileRow && profileRow.status === 'ACTIVE')
+  );
+  const eligibleByApp = Boolean(app && TEST_ELIGIBLE_STATUSES.has(app.status));
+  const eligible = eligibleByApp || isActiveEmployee;
+  const department = profileRow?.department || userRow?.department || app?.preferred_department || '';
+
+  if (eligible && !app) {
+    const now = new Date().toISOString();
+    const anchorId = uid('APP');
+    db.prepare(`
+      INSERT INTO employee_applications (
+        id, user_id, applicant_email, is_draft, full_name, mobile_number, verified_email,
+        preferred_department, preferred_job_role, status, submitted_at, created_at, updated_at
+      ) VALUES (?, ?, ?, 0, ?, ?, 1, ?, ?, 'ONBOARDED', ?, ?, ?)
+    `).run(
+      anchorId,
+      userRow?.id || '',
+      email,
+      empRow?.name || userRow?.name || fallbackName || email.split('@')[0],
+      empRow?.phone || userRow?.phone || '+91 9000000000',
+      department || 'Engineering',
+      profileRow?.job_title || 'KARVAN Employee',
+      now,
+      now,
+      now
+    );
+    app = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(anchorId);
+  }
+
+  return { eligible, application: app, department };
+}
+
+function isExamAssignedToUser(db, exam, cleanEmail, userDepartment = '') {
+  let assignedEmails = [];
+  try { assignedEmails = JSON.parse(exam.assigned_to_emails_json || '[]'); } catch { assignedEmails = []; }
+  const tableAssignments = db.prepare(`SELECT LOWER(employee_email) as em FROM examination_assignments WHERE exam_id = ?`).all(exam.id).map((r) => r.em);
+  const combined = Array.from(new Set([
+    ...assignedEmails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean),
+    ...tableAssignments
+  ]));
+
+  if (combined.length > 0) {
+    return combined.includes(cleanEmail);
+  }
+  const examDept = String(exam.department || 'All').trim().toLowerCase();
+  if (!examDept || examDept === 'all' || !userDepartment) return true;
+  return examDept === String(userDepartment).trim().toLowerCase() || examDept.includes(String(userDepartment).trim().toLowerCase()) || String(userDepartment).trim().toLowerCase().includes(examDept);
+}
+
 // ============================================================================
 // 7. MOCK EXAMINATION SYSTEM (BUILDER, TIMED ATTEMPT, AUTO & MANUAL GRADING)
 // ============================================================================
@@ -682,17 +767,128 @@ export function adminManageExams(session, payload, dbPath = null, env = process.
     const title = String(payload.title || '').trim();
     if (!title) return { ok: false, status: 400, error: 'Exam title required.' };
     const id = uid('EXM');
+    const totalMarks = Math.max(1, Number(payload.totalMarks || 100));
+    const passingPct = Math.max(1, Math.min(100, Number(payload.passingPercentage || 50)));
+    const passingMarks = payload.passingMarks !== undefined
+      ? Math.max(1, Number(payload.passingMarks))
+      : Math.max(1, Math.round((totalMarks * passingPct) / 100));
+    const assignedEmails = Array.isArray(payload.assignedEmails)
+      ? Array.from(new Set(payload.assignedEmails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean)))
+      : [];
+
     db.prepare(`
-      INSERT INTO examinations (id, title, description, department, duration_minutes, passing_marks, negative_marking, randomize_questions, is_published, available_from, available_until, instructions, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO examinations (
+        id, title, description, department, subject, difficulty, total_marks, passing_marks, passing_percentage,
+        negative_marking, randomize_questions, is_published, available_from, available_until, instructions,
+        assigned_to_emails_json, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id, title, String(payload.description || ''), String(payload.department || 'All'),
-      Math.max(5, Number(payload.durationMinutes || 30)), Math.max(1, Number(payload.passingMarks || 50)),
-      Math.max(0, Number(payload.negativeMarking || 0)), payload.randomizeQuestions === false ? 0 : 1,
-      payload.isPublished ? 1 : 0, String(payload.availableFrom || ''), String(payload.availableUntil || ''),
-      String(payload.instructions || 'Complete within the server countdown timer.'), session.email, now, now
+      String(payload.subject || 'General Engineering').trim(),
+      String(payload.difficulty || 'MEDIUM').toUpperCase(),
+      totalMarks,
+      passingMarks,
+      passingPct,
+      Math.max(0, Number(payload.negativeMarking || 0)),
+      payload.randomizeQuestions === false ? 0 : 1,
+      payload.isPublished ? 1 : 0,
+      String(payload.availableFrom || ''),
+      String(payload.availableUntil || ''),
+      String(payload.instructions || 'Complete within the server countdown timer.'),
+      JSON.stringify(assignedEmails),
+      session.email,
+      now,
+      now
     );
+
+    for (const email of assignedEmails) {
+      db.prepare(`
+        INSERT OR IGNORE INTO examination_assignments (id, exam_id, employee_email, assigned_by, due_at, status, created_at)
+        VALUES (?, ?, ?, ?, ?, 'ASSIGNED', ?)
+      `).run(uid('EXA'), id, email, session.email, String(payload.availableUntil || ''), now);
+    }
+
     return { ok: true, exam: db.prepare('SELECT * FROM examinations WHERE id = ?').get(id) };
+  }
+
+  if (action === 'EDIT_EXAM') {
+    const ex = db.prepare('SELECT * FROM examinations WHERE id = ?').get(payload.examId);
+    if (!ex) return { ok: false, status: 404, error: 'Exam not found.' };
+    const totalMarks = payload.totalMarks !== undefined ? Math.max(1, Number(payload.totalMarks)) : Number(ex.total_marks || 100);
+    const passingPct = payload.passingPercentage !== undefined ? Math.max(1, Math.min(100, Number(payload.passingPercentage))) : Number(ex.passing_percentage || 50);
+    const passingMarks = payload.passingMarks !== undefined
+      ? Math.max(1, Number(payload.passingMarks))
+      : Math.max(1, Math.round((totalMarks * passingPct) / 100));
+    const assignedEmails = Array.isArray(payload.assignedEmails)
+      ? Array.from(new Set(payload.assignedEmails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean)))
+      : null;
+
+    db.prepare(`
+      UPDATE examinations
+      SET title = ?, description = ?, department = ?, subject = ?, difficulty = ?,
+          duration_minutes = ?, total_marks = ?, passing_marks = ?, passing_percentage = ?,
+          negative_marking = ?, randomize_questions = ?, is_published = ?,
+          available_from = ?, available_until = ?, instructions = ?,
+          assigned_to_emails_json = COALESCE(?, assigned_to_emails_json), updated_at = ?
+      WHERE id = ?
+    `).run(
+      payload.title !== undefined ? String(payload.title).trim() || ex.title : ex.title,
+      payload.description !== undefined ? String(payload.description) : ex.description,
+      payload.department !== undefined ? String(payload.department || 'All') : ex.department,
+      payload.subject !== undefined ? String(payload.subject || 'General Engineering') : ex.subject,
+      payload.difficulty !== undefined ? String(payload.difficulty || 'MEDIUM').toUpperCase() : ex.difficulty,
+      payload.durationMinutes !== undefined ? Math.max(5, Number(payload.durationMinutes)) : ex.duration_minutes,
+      totalMarks,
+      passingMarks,
+      passingPct,
+      payload.negativeMarking !== undefined ? Math.max(0, Number(payload.negativeMarking)) : ex.negative_marking,
+      payload.randomizeQuestions !== undefined ? (payload.randomizeQuestions ? 1 : 0) : ex.randomize_questions,
+      payload.isPublished !== undefined ? (payload.isPublished ? 1 : 0) : ex.is_published,
+      payload.availableFrom !== undefined ? String(payload.availableFrom) : ex.available_from,
+      payload.availableUntil !== undefined ? String(payload.availableUntil) : ex.available_until,
+      payload.instructions !== undefined ? String(payload.instructions) : ex.instructions,
+      assignedEmails ? JSON.stringify(assignedEmails) : null,
+      now,
+      ex.id
+    );
+
+    if (assignedEmails) {
+      db.prepare('DELETE FROM examination_assignments WHERE exam_id = ?').run(ex.id);
+      for (const email of assignedEmails) {
+        db.prepare(`
+          INSERT OR IGNORE INTO examination_assignments (id, exam_id, employee_email, assigned_by, due_at, status, created_at)
+          VALUES (?, ?, ?, ?, ?, 'ASSIGNED', ?)
+        `).run(uid('EXA'), ex.id, email, session.email, String(payload.availableUntil || ex.available_until || ''), now);
+      }
+    }
+    return { ok: true, exam: db.prepare('SELECT * FROM examinations WHERE id = ?').get(ex.id) };
+  }
+
+  if (action === 'DELETE_EXAM') {
+    const ex = db.prepare('SELECT id FROM examinations WHERE id = ?').get(payload.examId);
+    if (!ex) return { ok: false, status: 404, error: 'Exam not found.' };
+    db.prepare('DELETE FROM examinations WHERE id = ?').run(ex.id);
+    logAudit(db, session.email, 'EXAM_DELETED', `Deleted examination ${ex.id}`);
+    return { ok: true, deletedId: ex.id };
+  }
+
+  if (action === 'ASSIGN_EXAM') {
+    const ex = db.prepare('SELECT * FROM examinations WHERE id = ?').get(payload.examId);
+    if (!ex) return { ok: false, status: 404, error: 'Exam not found.' };
+    const emails = Array.from(new Set(
+      (Array.isArray(payload.employeeEmails) ? payload.employeeEmails : String(payload.employeeEmails || '').split(/[\s,;]+/))
+        .map((e) => String(e || '').trim().toLowerCase())
+        .filter((e) => e.includes('@'))
+    ));
+    db.prepare('UPDATE examinations SET assigned_to_emails_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(emails), now, ex.id);
+    db.prepare('DELETE FROM examination_assignments WHERE exam_id = ?').run(ex.id);
+    for (const email of emails) {
+      db.prepare(`
+        INSERT INTO examination_assignments (id, exam_id, employee_email, assigned_by, due_at, status, created_at)
+        VALUES (?, ?, ?, ?, ?, 'ASSIGNED', ?)
+      `).run(uid('EXA'), ex.id, email, session.email, String(payload.dueAt || ex.available_until || ''), now);
+    }
+    return { ok: true, assignedEmails: emails };
   }
 
   if (action === 'ADD_QUESTION') {
@@ -702,15 +898,27 @@ export function adminManageExams(session, payload, dbPath = null, env = process.
     if (!text) return { ok: false, status: 400, error: 'Question text required.' };
     const id = uid('QST');
     const qCount = db.prepare('SELECT COUNT(*) as c FROM examination_questions WHERE exam_id = ?').get(exam.id).c;
-    const opts = Array.isArray(payload.options) ? payload.options : [];
+    const category = String(payload.category || 'MCQ').toUpperCase();
+    const opts = Array.isArray(payload.options)
+      ? payload.options
+      : category === 'TRUE_FALSE'
+        ? ['True', 'False']
+        : [];
     db.prepare(`
       INSERT INTO examination_questions (id, exam_id, category, difficulty, question_text, options_json, correct_answer, marks, order_index, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      id, exam.id, String(payload.category || 'MCQ').toUpperCase(), String(payload.difficulty || 'MEDIUM').toUpperCase(),
+      id, exam.id, category, String(payload.difficulty || 'MEDIUM').toUpperCase(),
       text, JSON.stringify(opts), String(payload.correctAnswer || ''), Math.max(1, Number(payload.marks || 10)), qCount + 1, now
     );
     return { ok: true, question: db.prepare('SELECT * FROM examination_questions WHERE id = ?').get(id) };
+  }
+
+  if (action === 'DELETE_QUESTION') {
+    const q = db.prepare('SELECT id FROM examination_questions WHERE id = ?').get(payload.questionId);
+    if (!q) return { ok: false, status: 404, error: 'Question not found.' };
+    db.prepare('DELETE FROM examination_questions WHERE id = ?').run(q.id);
+    return { ok: true, deletedQuestionId: q.id };
   }
 
   if (action === 'TOGGLE_PUBLISH') {
@@ -740,9 +948,9 @@ export function adminManageExams(session, payload, dbPath = null, env = process.
       WHERE ea.attempt_id = ?
     `).all(attempt.id);
 
-    const autoScore = ansRows.filter((a) => ['MCQ', 'APTITUDE', 'LOGICAL_REASONING'].includes(a.category)).reduce((s, r) => s + Number(r.marks_awarded || 0), 0);
-    const manualScore = ansRows.filter((a) => !['MCQ', 'APTITUDE', 'LOGICAL_REASONING'].includes(a.category)).reduce((s, r) => s + Number(r.marks_awarded || 0), 0);
-    const totalScore = autoScore + manualScore;
+    const autoScore = ansRows.filter((a) => OBJECTIVE_CATEGORIES.has(String(a.category || '').toUpperCase())).reduce((s, r) => s + Number(r.marks_awarded || 0), 0);
+    const manualScore = ansRows.filter((a) => !OBJECTIVE_CATEGORIES.has(String(a.category || '').toUpperCase())).reduce((s, r) => s + Number(r.marks_awarded || 0), 0);
+    const totalScore = Math.max(0, autoScore + manualScore);
     const pct = attempt.max_score > 0 ? Number(((totalScore / attempt.max_score) * 100).toFixed(1)) : 0;
     const passed = totalScore >= Number(exam?.passing_marks || 50) ? 1 : 0;
 
@@ -765,16 +973,23 @@ export function adminManageExams(session, payload, dbPath = null, env = process.
 
 export function listAdminExamsAndAttempts(dbPath = null) {
   const db = ensureRecruitmentSchema(dbPath);
-  const exams = db.prepare('SELECT * FROM examinations ORDER BY created_at DESC').all().map((e) => ({
-    ...e,
-    questions: db.prepare('SELECT * FROM examination_questions WHERE exam_id = ? ORDER BY order_index ASC').all(e.id).map((q) => ({ ...q, options: JSON.parse(q.options_json || '[]') }))
-  }));
+  const exams = db.prepare('SELECT * FROM examinations ORDER BY created_at DESC').all().map((e) => {
+    let assignedEmails = [];
+    try { assignedEmails = JSON.parse(e.assigned_to_emails_json || '[]'); } catch { assignedEmails = []; }
+    const tableAssign = db.prepare('SELECT employee_email FROM examination_assignments WHERE exam_id = ?').all(e.id).map((r) => r.employee_email);
+    const questions = db.prepare('SELECT * FROM examination_questions WHERE exam_id = ? ORDER BY order_index ASC').all(e.id).map((q) => ({ ...q, options: JSON.parse(q.options_json || '[]') }));
+    return {
+      ...e,
+      assignedEmails: Array.from(new Set([...assignedEmails, ...tableAssign])),
+      questions
+    };
+  });
   const attempts = db.prepare(`
-    SELECT att.*, ex.title as exam_title, app.full_name, app.preferred_job_role
+    SELECT att.*, ex.title as exam_title, ex.subject as exam_subject, ex.passing_marks, app.full_name, app.preferred_job_role
     FROM examination_attempts att
     JOIN examinations ex ON ex.id = att.exam_id
     JOIN employee_applications app ON app.id = att.application_id
-    ORDER BY att.started_at DESC LIMIT 100
+    ORDER BY att.started_at DESC LIMIT 150
   `).all().map((att) => ({
     ...att,
     answers: db.prepare(`
@@ -787,15 +1002,90 @@ export function listAdminExamsAndAttempts(dbPath = null) {
   return { ok: true, exams, attempts };
 }
 
+export function getEmployeeExamsWorkspace(session, dbPath = null) {
+  if (!session?.email) return { ok: false, status: 401, error: 'Authentication required.' };
+  const db = ensureRecruitmentSchema(dbPath);
+  const email = String(session.email).toLowerCase();
+  const ctx = ensureEmployeeExamContext(db, email, session.name);
+  if (!ctx.eligible || !ctx.application) {
+    return { ok: true, eligible: false, exams: [], attempts: [], results: [] };
+  }
+
+  const publishedExams = db.prepare(`
+    SELECT id, title, description, department, subject, difficulty, duration_minutes, total_marks,
+           passing_marks, passing_percentage, negative_marking, available_from, available_until,
+           instructions, assigned_to_emails_json, created_at
+    FROM examinations
+    WHERE is_published = 1
+    ORDER BY created_at DESC
+  `).all().filter((ex) => isExamAssignedToUser(db, ex, email, ctx.department)).map((ex) => {
+    const qCount = db.prepare('SELECT COUNT(*) as c, COALESCE(SUM(marks), 0) as sum_marks FROM examination_questions WHERE exam_id = ?').get(ex.id);
+    return {
+      id: ex.id,
+      title: ex.title,
+      description: ex.description,
+      department: ex.department,
+      subject: ex.subject || 'General Engineering',
+      difficulty: ex.difficulty || 'MEDIUM',
+      duration_minutes: ex.duration_minutes,
+      total_marks: Number(qCount?.sum_marks || ex.total_marks || 100),
+      passing_marks: ex.passing_marks,
+      passing_percentage: Number(ex.passing_percentage || 50),
+      negative_marking: ex.negative_marking,
+      available_from: ex.available_from,
+      available_until: ex.available_until,
+      instructions: ex.instructions,
+      questionCount: Number(qCount?.c || 0)
+    };
+  });
+
+  const attempts = db.prepare(`
+    SELECT a.*, e.title as exam_title, e.subject as exam_subject, e.passing_marks, e.passing_percentage
+    FROM examination_attempts a
+    JOIN examinations e ON e.id = a.exam_id
+    WHERE a.application_id = ?
+    ORDER BY a.started_at DESC
+  `).all(ctx.application.id);
+
+  const results = db.prepare(`
+    SELECT r.*, e.title as exam_title, e.subject as exam_subject
+    FROM examination_results r
+    JOIN examinations e ON e.id = r.exam_id
+    WHERE r.application_id = ?
+    ORDER BY r.finalized_at DESC
+  `).all(ctx.application.id);
+
+  return { ok: true, eligible: true, exams: publishedExams, attempts, results };
+}
+
 export function startApplicantExam(session, examId, dbPath = null) {
   if (!session?.email) return { ok: false, status: 401, error: 'Authentication required.' };
   const db = ensureRecruitmentSchema(dbPath);
-  const app = db.prepare(`SELECT * FROM employee_applications WHERE LOWER(applicant_email) = ?`).get(String(session.email).toLowerCase());
-  if (!app || !TEST_ELIGIBLE_STATUSES.has(app.status)) {
-    return { ok: false, status: 403, error: 'You must be approved by Administrator before attending mock examinations.' };
+  const cleanEmail = String(session.email).toLowerCase();
+  const ctx = ensureEmployeeExamContext(db, cleanEmail, session.name);
+  if (!ctx.eligible || !ctx.application) {
+    return { ok: false, status: 403, error: 'You must be an active employee or approved candidate before attending examinations.' };
   }
+  const app = ctx.application;
   const exam = db.prepare(`SELECT * FROM examinations WHERE id = ? AND is_published = 1`).get(examId);
   if (!exam) return { ok: false, status: 404, error: 'Published examination not found.' };
+  if (!isExamAssignedToUser(db, exam, cleanEmail, ctx.department)) {
+    return { ok: false, status: 403, error: 'Forbidden: This examination is not assigned to your account or department.' };
+  }
+
+  const nowMs = Date.now();
+  if (exam.available_from) {
+    const startMs = new Date(exam.available_from).getTime();
+    if (Number.isFinite(startMs) && nowMs < startMs) {
+      return { ok: false, status: 403, error: `Examination opens on ${exam.available_from}.` };
+    }
+  }
+  if (exam.available_until) {
+    const endMs = new Date(exam.available_until).getTime();
+    if (Number.isFinite(endMs) && nowMs > endMs) {
+      return { ok: false, status: 403, error: `Examination availability window closed on ${exam.available_until}.` };
+    }
+  }
 
   const existing = db.prepare(`SELECT * FROM examination_attempts WHERE exam_id = ? AND application_id = ?`).get(exam.id, app.id);
   const rawQuestions = db.prepare(`SELECT * FROM examination_questions WHERE exam_id = ? ORDER BY order_index ASC`).all(exam.id);
@@ -861,17 +1151,24 @@ export function saveOrSubmitApplicantExam(session, attemptId, { answers = [], su
     return { ok: false, status: 409, error: 'Examination already submitted.' };
   }
 
+  const expiresMs = new Date(attempt.expires_at).getTime();
+  const timedOut = Number.isFinite(expiresMs) && Date.now() > expiresMs + 15_000;
+  const shouldFinalize = Boolean(submit || timedOut);
+
   const now = new Date().toISOString();
-  for (const item of answers) {
-    if (!item?.questionId) continue;
-    db.prepare(`
-      INSERT INTO examination_answers (id, attempt_id, question_id, answer_text, updated_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(attempt_id, question_id) DO UPDATE SET answer_text=excluded.answer_text, updated_at=excluded.updated_at
-    `).run(uid('ANS'), attempt.id, item.questionId, String(item.answerText || ''), now);
+  if (!timedOut || submit) {
+    for (const item of answers) {
+      if (!item?.questionId) continue;
+      const ansVal = Array.isArray(item.answerText) ? JSON.stringify(item.answerText) : String(item.answerText || '');
+      db.prepare(`
+        INSERT INTO examination_answers (id, attempt_id, question_id, answer_text, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(attempt_id, question_id) DO UPDATE SET answer_text=excluded.answer_text, updated_at=excluded.updated_at
+      `).run(uid('ANS'), attempt.id, item.questionId, ansVal, now);
+    }
   }
 
-  if (!submit) {
+  if (!shouldFinalize) {
     return { ok: true, saved: answers.length, status: 'IN_PROGRESS' };
   }
 
@@ -884,13 +1181,14 @@ export function saveOrSubmitApplicantExam(session, attemptId, { answers = [], su
   for (const q of questions) {
     const ans = savedRows.find((a) => a.question_id === q.id);
     const val = String(ans?.answer_text || '').trim();
-    const isObjective = ['MCQ', 'APTITUDE', 'LOGICAL_REASONING'].includes(q.category);
+    const cat = String(q.category || 'MCQ').toUpperCase();
+    const isObjective = OBJECTIVE_CATEGORIES.has(cat);
 
     if (isObjective) {
       let earned = 0;
       let correctFlag = null;
       if (val) {
-        if (val.toLowerCase() === String(q.correct_answer || '').trim().toLowerCase()) {
+        if (isObjectiveAnswerMatch(cat, val, q.correct_answer)) {
           earned = Number(q.marks || 0);
           correctFlag = 1;
         } else {
@@ -933,7 +1231,37 @@ export function saveOrSubmitApplicantExam(session, attemptId, { answers = [], su
   db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, 'APPROVED_FOR_TEST', 'TEST_COMPLETED', ?, ?, ?)`)
     .run(uid('RSH'), attempt.application_id, attempt.applicant_email, `Submitted exam ${exam?.title || exam?.id}`, now);
 
-  return { ok: true, status: attStatus, autoScore, maxScore, percentage: pct, passed: Boolean(passed), requiresManualGrading: requiresManual };
+  return { ok: true, status: attStatus, autoScore, maxScore, percentage: pct, passed: Boolean(passed), requiresManualGrading: requiresManual, timedOut };
+}
+
+export function getExamAttemptReport(session, attemptId, dbPath = null, env = process.env) {
+  if (!session?.email) return { ok: false, status: 401, error: 'Authentication required.' };
+  const db = ensureRecruitmentSchema(dbPath);
+  const attempt = db.prepare(`
+    SELECT att.*, ex.title as exam_title, ex.subject as exam_subject, ex.passing_marks, ex.passing_percentage
+    FROM examination_attempts att
+    JOIN examinations ex ON ex.id = att.exam_id
+    WHERE att.id = ?
+  `).get(attemptId);
+  if (!attempt) return { ok: false, status: 404, error: 'Attempt not found.' };
+  const isAdmin = isAuthorizedAdminSession(session, env);
+  const isOwner = attempt.applicant_email.toLowerCase() === String(session.email).toLowerCase();
+  if (!isAdmin && !isOwner) return { ok: false, status: 403, error: 'Forbidden.' };
+  if (attempt.status === 'IN_PROGRESS' && !isAdmin) {
+    return { ok: false, status: 403, error: 'Result report unlocks after examination submission.' };
+  }
+
+  const breakdown = db.prepare(`
+    SELECT eq.id as question_id, eq.category, eq.question_text, eq.marks as max_marks,
+           eq.correct_answer, ea.answer_text, ea.is_correct, ea.marks_awarded, ea.evaluator_comment
+    FROM examination_questions eq
+    LEFT JOIN examination_answers ea ON ea.question_id = eq.id AND ea.attempt_id = ?
+    WHERE eq.exam_id = ?
+    ORDER BY eq.order_index ASC
+  `).all(attempt.id, attempt.exam_id);
+
+  const result = db.prepare(`SELECT * FROM examination_results WHERE attempt_id = ?`).get(attempt.id) || null;
+  return { ok: true, attempt, result, breakdown };
 }
 
 // ============================================================================

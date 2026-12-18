@@ -506,7 +506,7 @@ export default function LiveTrainingClassroom({ classId, onClose, onClassEnded }
   }
 
   return (
-    <div className="bg-slate-950 text-white rounded-2xl border border-amber-400/40 overflow-hidden shadow-2xl">
+    <div className="kav-ent-compat bg-slate-950 text-white rounded-2xl border border-amber-400/40 overflow-hidden shadow-2xl">
       {/* Top Bar */}
       <div className="px-5 py-3.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
         <div>

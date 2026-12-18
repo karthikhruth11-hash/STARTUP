@@ -1303,6 +1303,11 @@ export function AppProvider({ children }) {
     role = 'customer',
     workerDepartment = 'Customer Live Chat Support',
     workerSpecialization = '',
+    employeeId = '',
+    designation = '',
+    qualification = '',
+    experience = '',
+    skills = '',
     dob = '',
     location = '',
     whatsapp = ''
@@ -1363,6 +1368,11 @@ export function AppProvider({ children }) {
           role,
           workerDepartment,
           workerSpecialization,
+          employeeId,
+          designation,
+          qualification,
+          experience,
+          skills,
           dob,
           location,
           whatsapp

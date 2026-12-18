@@ -209,6 +209,17 @@ export function ensureRecruitmentSchema(dbPath = null) {
       finalized_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS examination_assignments (
+      id TEXT PRIMARY KEY,
+      exam_id TEXT NOT NULL REFERENCES examinations(id) ON DELETE CASCADE,
+      employee_email TEXT NOT NULL,
+      assigned_by TEXT NOT NULL,
+      due_at TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'ASSIGNED',
+      created_at TEXT NOT NULL,
+      UNIQUE (exam_id, employee_email)
+    );
+
     CREATE TABLE IF NOT EXISTS interview_schedules (
       id TEXT PRIMARY KEY,
       application_id TEXT NOT NULL REFERENCES employee_applications(id) ON DELETE CASCADE,
@@ -336,6 +347,17 @@ export function ensureRecruitmentSchema(dbPath = null) {
     CREATE INDEX IF NOT EXISTS idx_emp_msg_app ON employee_messages (application_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_emp_notif_rec ON employee_notifications (recipient_email, is_read);
   `);
+
+  const alterExamCols = [
+    `ALTER TABLE examinations ADD COLUMN subject TEXT DEFAULT 'General Engineering'`,
+    `ALTER TABLE examinations ADD COLUMN difficulty TEXT DEFAULT 'MEDIUM'`,
+    `ALTER TABLE examinations ADD COLUMN total_marks INTEGER NOT NULL DEFAULT 100`,
+    `ALTER TABLE examinations ADD COLUMN passing_percentage INTEGER NOT NULL DEFAULT 50`,
+    `ALTER TABLE examinations ADD COLUMN assigned_to_emails_json TEXT NOT NULL DEFAULT '[]'`
+  ];
+  for (const sql of alterExamCols) {
+    try { db.exec(sql); } catch { /* column already exists */ }
+  }
 
   const now = new Date().toISOString();
   db.prepare(`

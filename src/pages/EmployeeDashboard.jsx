@@ -1,17 +1,24 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
+  Award,
+  Bell,
+  BookOpen,
   Briefcase,
+  CalendarClock,
   CheckCircle2,
-  Clock,
-  CreditCard,
+  ClipboardList,
+  ExternalLink,
   FileText,
+  KeyRound,
   Lock,
+  LogOut,
+  Megaphone,
   RefreshCw,
   Send,
   ShieldCheck,
-  Sparkles,
   UploadCloud,
-  User
+  User,
+  Video
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../utils/apiClient';
@@ -21,10 +28,18 @@ import EmployeeAiTasksPanel from '../components/ai-studio/EmployeeAiTasksPanel';
 import EmployeeV2Panels from '../components/lifecycle/EmployeeV2Panels';
 import EnterpriseEmployeeHub from '../components/enterprise/EnterpriseEmployeeHub';
 import EmployeeDepartmentOs from '../components/os/EmployeeDepartmentOs';
-import EmployeeTrainingAcademy from '../components/training/EmployeeTrainingAcademy';
 import WorkspaceShell from '../components/workspace/WorkspaceShell';
 import { getEmployeeNavigationGroups } from '../config/workspaceNavigation';
 import { LuxuryScoreGauge, LuxuryBarChart } from '../components/charts/PremiumCharts';
+import {
+  EnterpriseBadge,
+  EnterpriseCard,
+  EnterpriseEmptyState,
+  EnterpriseField,
+  EnterpriseSkeleton,
+  EnterpriseStatCard,
+  EnterpriseToast
+} from '../components/ui/EnterpriseUi';
 
 const EMP_STATUS_OPTIONS = [
   'Assigned',
@@ -35,31 +50,58 @@ const EMP_STATUS_OPTIONS = [
 ];
 
 export default function EmployeeDashboard() {
-  const { currentUser, logout, navigateTo } = useApp();
-  const [profile, setProfile] = useState(null);
+  const { currentUser, logout, navigateTo, refreshSession } = useApp();
+  const [portal, setPortal] = useState(null);
+  const [coord, setCoord] = useState(null);
   const [projects, setProjects] = useState([]);
   const [payouts, setPayouts] = useState([]);
   const [selectedId, setSelectedId] = useState('');
-  const [tab, setTab] = useState('workspace'); // 'workspace' | 'payments' | 'profile'
+  const [tab, setTab] = useState('overview');
   const [loading, setLoading] = useState(true);
 
+  // Project delivery state
   const [empStatus, setEmpStatus] = useState('In Development');
   const [progressPct, setProgressPct] = useState(40);
   const [deliverableNotes, setDeliverableNotes] = useState('');
   const [deploymentUrl, setDeploymentUrl] = useState('');
   const [deliverableFiles, setDeliverableFiles] = useState([]);
   const [saving, setSaving] = useState(false);
+
+  // Task submission state
+  const [taskSubmissions, setTaskSubmissions] = useState({});
+
+  // Profile & Settings state
+  const [profileForm, setProfileForm] = useState({ name: '', phone: '', designation: '', qualification: '', location: '', bio: '', skillsText: '', profilePhotoDataUrl: '' });
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
   const loadWorkspace = useCallback(async () => {
     try {
-      const [profRes, prjRes, payRes] = await Promise.all([
-        apiRequest('/api/employee/profile').catch(() => null),
-        apiRequest('/api/lifecycle/projects'),
+      const [overviewRes, coordRes, prjRes, payRes] = await Promise.all([
+        apiRequest('/api/employee/portal-overview').catch(() => null),
+        apiRequest('/api/coordination/employee/portal').catch(() => null),
+        apiRequest('/api/lifecycle/projects').catch(() => ({ projects: [] })),
         apiRequest('/api/lifecycle/payouts').catch(() => ({ payouts: [] }))
       ]);
-      if (profRes?.employee) setProfile(profRes.employee);
+      if (overviewRes?.ok) {
+        setPortal(overviewRes);
+        const p = overviewRes.profile || {};
+        setProfileForm({
+          name: p.name || '',
+          phone: p.phone || '',
+          designation: p.designation || '',
+          qualification: p.qualification || '',
+          location: p.location || '',
+          bio: p.bio || '',
+          skillsText: Array.isArray(p.skills) ? p.skills.join(', ') : '',
+          profilePhotoDataUrl: p.profilePhotoDataUrl || ''
+        });
+      }
+      if (coordRes?.ok) {
+        setCoord(coordRes);
+      }
       const list = prjRes?.projects || [];
       setProjects(list);
       setPayouts(payRes?.payouts || []);
@@ -72,7 +114,7 @@ export default function EmployeeDashboard() {
         });
       }
     } catch (err) {
-      setError(err.message || 'Unable to load employee workspace.');
+      setError(err.message || 'Unable to load employee portal.');
     } finally {
       setLoading(false);
     }
@@ -82,22 +124,77 @@ export default function EmployeeDashboard() {
     loadWorkspace();
   }, [loadWorkspace]);
 
-  if (!currentUser || String(currentUser.role || '').toUpperCase() !== 'EMPLOYEE') {
+  const roleUpper = String(currentUser?.role || '').toUpperCase();
+  if (!currentUser || (roleUpper !== 'EMPLOYEE' && roleUpper !== 'ADMIN')) {
     return (
       <div style={{ paddingTop: '6rem', paddingBottom: '8rem', color: '#fff', textAlign: 'center' }}>
-        <div style={{ maxWidth: '460px', margin: '0 auto', backgroundColor: '#111827', border: '1px solid rgba(239,68,68,0.35)', borderRadius: '16px', padding: '2.5rem' }}>
+        <div className="kav-ent-card" style={{ maxWidth: '460px', margin: '0 auto', borderColor: 'rgba(239,68,68,0.4)' }}>
           <Lock size={34} color="#ef4444" style={{ margin: '0 auto 1rem auto' }} />
           <h3>Employee Access Required</h3>
-          <p style={{ color: '#94a3b8', fontSize: '0.88rem', marginBottom: '1.5rem' }}>Sign in via Gmail OTP with your registered employee account.</p>
-          <button type="button" onClick={() => navigateTo('login')} className="btn btn-primary btn-sm">Go to Sign In</button>
+          <p style={{ color: '#94a3b8', fontSize: '0.88rem', marginBottom: '1.5rem' }}>
+            Sign in with your approved KAVRON employee account to access interviews, Zoom classes, external exams, tasks, and workspaces.
+          </p>
+          <button type="button" onClick={() => navigateTo('login')} className="kav-ent-btn kav-ent-btn-primary">Go to Sign In</button>
         </div>
       </div>
     );
   }
 
+  const profile = portal?.profile || {};
+  const coordUser = coord?.user || {};
+  const application = coord?.application || null;
+  const appHistory = coord?.history || [];
+  const externalExams = coord?.externalExams || [];
+  const interviews = coord?.interviews || [];
+  const classes = (coord?.classes && coord.classes.length > 0) ? coord.classes : (portal?.training?.classes || []);
+  const materials = (coord?.materials && coord.materials.length > 0) ? coord.materials : (portal?.training?.sources || []);
+  const tasks = coord?.tasks || [];
+  const announcements = coord?.announcements || [];
+  const notifications = (coord?.notifications && coord.notifications.length > 0) ? coord.notifications : (portal?.notifications || []);
   const activeProject = projects.find((p) => p.id === selectedId) || projects[0] || null;
-  const activeProjects = projects.filter((p) => p.status !== 'COMPLETED');
-  const completedProjects = projects.filter((p) => p.status === 'COMPLETED');
+
+  const handleOpenExternalExam = async (ex) => {
+    setError('');
+    setNotice('');
+    setSaving(true);
+    try {
+      const res = await apiRequest(`/api/coordination/candidate/examinations/${encodeURIComponent(ex.id)}/open`, {
+        method: 'POST',
+        body: '{}'
+      });
+      const url = res.externalUrl || ex.external_url;
+      if (url && /^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
+      setNotice(res.note || 'Examination link opened. Final completion & scores are recorded by Administrator.');
+      await loadWorkspace();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTaskUpdate = async (task, nextStatus) => {
+    const draft = taskSubmissions[task.id] || {};
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/coordination/employee/tasks/${encodeURIComponent(task.id)}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          status: nextStatus || draft.status || task.status,
+          submissionUrl: draft.submissionUrl !== undefined ? draft.submissionUrl : task.submission_url,
+          deliverableNote: draft.deliverableNote !== undefined ? draft.deliverableNote : task.deliverable_note
+        })
+      });
+      setNotice(`Task "${task.title}" updated to ${nextStatus || draft.status}.`);
+      await loadWorkspace();
+    } catch (err) {
+      setError(err.message || 'Unable to update task.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleUpdateProgress = async (e) => {
     e.preventDefault();
@@ -106,23 +203,16 @@ export default function EmployeeDashboard() {
     setNotice('');
     setSaving(true);
     try {
-      const payload = {
-        employeeStatus: empStatus,
-        progressPercent: progressPct
-      };
+      const payload = { employeeStatus: empStatus, progressPercent: progressPct };
       if (deliverableNotes.trim() || deploymentUrl.trim() || deliverableFiles.length > 0) {
-        payload.deliverables = {
-          notes: deliverableNotes.trim(),
-          deploymentUrl: deploymentUrl.trim(),
-          files: deliverableFiles
-        };
+        payload.deliverables = { notes: deliverableNotes.trim(), deploymentUrl: deploymentUrl.trim(), files: deliverableFiles };
       }
       const res = await apiRequest(`/api/lifecycle/projects/${encodeURIComponent(activeProject.id)}/progress`, {
         method: 'PUT',
         body: JSON.stringify(payload)
       });
       if (res?.success) {
-        setNotice('✓ Progress & deliverables submitted! Administrator has been notified.');
+        setNotice('Progress & deliverables submitted cleanly.');
         setDeliverableNotes('');
         setDeliverableFiles([]);
         await loadWorkspace();
@@ -134,7 +224,7 @@ export default function EmployeeDashboard() {
     }
   };
 
-  const handleTaskToggle = async (taskId, nextStatus) => {
+  const handleProjectTaskToggle = async (taskId, nextStatus) => {
     if (!activeProject) return;
     try {
       await apiRequest(`/api/lifecycle/projects/${encodeURIComponent(activeProject.id)}/progress`, {
@@ -147,43 +237,556 @@ export default function EmployeeDashboard() {
     }
   };
 
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await apiRequest('/api/employee/account', {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: profileForm.name,
+          phone: profileForm.phone,
+          designation: profileForm.designation,
+          qualification: profileForm.qualification,
+          location: profileForm.location,
+          bio: profileForm.bio,
+          skills: profileForm.skillsText,
+          profilePhotoDataUrl: profileForm.profilePhotoDataUrl
+        })
+      });
+      if (res?.ok) {
+        setPortal(res);
+        setNotice('Employee profile saved in database.');
+        refreshSession?.();
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to update profile.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePhotoUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setError('Profile picture must be PNG, JPEG, or WEBP.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setProfileForm((p) => ({ ...p, profilePhotoDataUrl: String(ev.target?.result || '') }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (pwForm.newPassword.length < 6) {
+      setError('New password must be at least 6 characters.');
+      return;
+    }
+    if (pwForm.newPassword !== pwForm.confirmPassword) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await apiRequest('/api/employee/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: pwForm.currentPassword, newPassword: pwForm.newPassword })
+      });
+      setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setNotice(res.message || 'Password updated successfully.');
+    } catch (err) {
+      setError(err.message || 'Failed to change password.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <div style={{ paddingTop: '1.5rem', paddingBottom: '5rem', color: 'var(--text-main)', width: '100%' }}>
+    <div style={{ paddingTop: '1.5rem', paddingBottom: '5rem', color: '#f8fafc', width: '100%' }}>
       <div style={{ width: '100%', maxWidth: '100%', padding: '0 clamp(0.75rem, 1.8vw, 1.75rem)', boxSizing: 'border-box' }}>
-        {/* Header */}
-        <div style={{ backgroundColor: '#0c111e', border: '1px solid rgba(37,99,235,0.3)', borderRadius: '16px', padding: '2rem', marginBottom: '1.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
-              <span className="badge badge-primary"><ShieldCheck size={12} /> Employee Workspace</span>
-              <span style={{ fontSize: '0.78rem', color: '#22D3EE', fontFamily: 'var(--font-mono)' }}>{profile?.id || currentUser.workerId || currentUser.id}</span>
+        {/* Executive Header Hero Card */}
+        <div className="kav-ent-hero" style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1.15rem', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative' }}>
+              <div style={{
+                width: '64px',
+                height: '64px',
+                borderRadius: '18px',
+                background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.35), rgba(56, 189, 248, 0.2))',
+                border: '1.5px solid rgba(96, 165, 250, 0.55)',
+                boxShadow: '0 10px 25px -8px rgba(37, 99, 235, 0.55)',
+                overflow: 'hidden',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#e0f2fe',
+                fontSize: '1.15rem',
+                fontWeight: 800
+              }}>
+                {profile.profilePhotoDataUrl ? (
+                  <img src={profile.profilePhotoDataUrl} alt={profile.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ) : (
+                  (coordUser.name || profile.name || currentUser.name || 'E').slice(0, 2).toUpperCase()
+                )}
+              </div>
+              <span
+                title="Verified Active Session"
+                style={{
+                  position: 'absolute',
+                  bottom: '-2px',
+                  right: '-2px',
+                  width: '14px',
+                  height: '14px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#10b981',
+                  border: '2px solid #09101f'
+                }}
+              />
             </div>
-            <h1 style={{ fontSize: '1.85rem', color: '#fff', fontWeight: 800, margin: 0 }}>Welcome, {profile?.name || currentUser.name}</h1>
-            <p style={{ color: '#94a3b8', fontSize: '0.88rem', marginTop: '0.35rem' }}>
-              Active Assigned: <strong>{activeProjects.length}</strong> • Completed: <strong>{completedProjects.length}</strong> • Rating: <strong>{profile?.performanceRating || 4.8} ★</strong>
-            </p>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
+                <EnterpriseBadge tone="cyan">
+                  KAVRON STAFF PORTAL
+                </EnterpriseBadge>
+                <span style={{ fontSize: '0.76rem', fontFamily: 'var(--font-mono)', color: '#38bdf8', fontWeight: 700, padding: '0.18rem 0.55rem', borderRadius: '8px', backgroundColor: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
+                  {coordUser.employeeId || profile.employeeId || currentUser.workerId || 'PENDING-ID'}
+                </span>
+                <EnterpriseBadge tone="emerald">
+                  <ShieldCheck size={12} /> {coordUser.status || profile.status || 'Active'}
+                </EnterpriseBadge>
+              </div>
+              <h1 style={{ fontSize: 'clamp(1.35rem, 2.4vw, 1.95rem)', color: '#fff', fontWeight: 800, margin: '0.15rem 0', letterSpacing: '-0.02em' }}>
+                Welcome back, {coordUser.name || profile.name || currentUser.name}
+              </h1>
+              <div style={{ fontSize: '0.82rem', color: '#94a3b8', display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                <span>Department: <strong style={{ color: '#e2e8f0' }}>{coordUser.department || profile.department || 'Engineering'}</strong></span>
+                <span style={{ color: '#475569' }}>•</span>
+                <span>Role: <strong style={{ color: '#e2e8f0' }}>{coordUser.designation || profile.designation || 'Software Engineer'}</strong></span>
+                <span style={{ color: '#475569' }}>•</span>
+                <span>Joined: <strong style={{ color: '#cbd5e1' }}>{coordUser.joiningDate || profile.joiningDate || 'Verified'}</strong></span>
+              </div>
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
-            <button type="button" onClick={loadWorkspace} className="btn btn-secondary btn-sm" style={{ gap: '0.35rem' }}><RefreshCw size={13} /> Refresh</button>
-            <button type="button" onClick={logout} className="btn btn-outline btn-sm" style={{ color: '#f87171', borderColor: '#f87171' }}>Log Out</button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <button type="button" onClick={() => setTab('training')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.78rem' }}>
+              <Video size={14} /> My Zoom Classes
+            </button>
+            <button type="button" onClick={() => setTab('tasks')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.78rem' }}>
+              <ClipboardList size={14} /> My Tasks ({tasks.filter((t) => t.status !== 'COMPLETED').length})
+            </button>
+            <button type="button" onClick={loadWorkspace} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.78rem' }}>
+              <RefreshCw size={14} /> Refresh
+            </button>
           </div>
         </div>
 
-        {error && <div style={{ padding: '0.75rem', borderRadius: '8px', backgroundColor: 'rgba(239,68,68,0.14)', border: '1px solid #ef4444', color: '#fca5a5', fontSize: '0.84rem', marginBottom: '1rem' }}>{error}</div>}
-        {notice && <div style={{ padding: '0.75rem', borderRadius: '8px', backgroundColor: 'rgba(16,185,129,0.14)', border: '1px solid #10b981', color: '#6ee7b7', fontSize: '0.84rem', marginBottom: '1rem' }}>{notice}</div>}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1rem' }}>
+          {error && <EnterpriseToast type="error" message={error} onDismiss={() => setError('')} />}
+          {notice && <EnterpriseToast type="success" message={notice} onDismiss={() => setNotice('')} />}
+        </div>
 
-        {loading ? (
-          <div style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8' }}>Loading workspace...</div>
+        {loading && !portal && !coord ? (
+          <EnterpriseSkeleton rows={4} />
         ) : (
           <WorkspaceShell
-            groups={getEmployeeNavigationGroups({ projectsCount: projects.length, payoutsCount: payouts.length })}
+            groups={getEmployeeNavigationGroups({
+              projectsCount: projects.length,
+              payoutsCount: payouts.length,
+              examsCount: externalExams.length,
+              classesCount: classes.length,
+              interviewsCount: interviews.length,
+              tasksCount: tasks.filter((t) => t.status !== 'COMPLETED').length,
+              notificationsCount: notifications.filter((n) => !n.is_read).length + announcements.length
+            })}
             activeId={tab}
             onSelect={setTab}
+            quickSummary={
+              <div className="kav-ent-kpi-strip">
+                <div className="kav-ent-kpi-pill">
+                  <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Zoom Training</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{classes.filter((c) => c.status !== 'CANCELLED').length} Sessions</div>
+                  <div style={{ fontSize: '0.72rem', color: '#38bdf8', marginTop: '0.15rem' }}>Founder-led live training</div>
+                </div>
+                <div className="kav-ent-kpi-pill">
+                  <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Assigned Tasks</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{tasks.filter((t) => t.status !== 'COMPLETED').length} Pending</div>
+                  <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>{tasks.filter((t) => t.status === 'COMPLETED').length} verified completed</div>
+                </div>
+                <div className="kav-ent-kpi-pill">
+                  <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>External Exams</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{externalExams.length} Assigned</div>
+                  <div style={{ fontSize: '0.72rem', color: '#fbbf24', marginTop: '0.15rem' }}>{externalExams.filter((e) => e.status === 'COMPLETED').length} confirmed results</div>
+                </div>
+                <div className="kav-ent-kpi-pill">
+                  <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Client Builds</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{projects.length} Active</div>
+                  <div style={{ fontSize: '0.72rem', color: '#a78bfa', marginTop: '0.15rem' }}>{interviews.length} scheduled IST interviews</div>
+                </div>
+              </div>
+            }
           >
+            {/* 1. OVERVIEW */}
+            {tab === 'overview' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem' }}>
+                  <EnterpriseStatCard label="Upcoming Zoom Classes" value={classes.filter((c) => c.status !== 'CANCELLED').length} hint="Click My Training to join" icon={Video} tone="blue" />
+                  <EnterpriseStatCard label="External Exams" value={externalExams.length} hint={`${externalExams.filter((e) => e.status === 'COMPLETED').length} confirmed`} icon={Award} tone="amber" />
+                  <EnterpriseStatCard label="IST Interviews" value={interviews.length} hint="Scheduled video slots" icon={CalendarClock} tone="violet" />
+                  <EnterpriseStatCard label="Active Tasks" value={tasks.filter((t) => t.status !== 'COMPLETED').length} hint={`${tasks.filter((t) => t.status === 'COMPLETED').length} completed`} icon={ClipboardList} tone="emerald" />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
+                  <EnterpriseCard title="Upcoming Zoom Training Classes" subtitle="Live training classes led directly by Karthik C. (IST)">
+                    {classes.filter((c) => c.status !== 'CANCELLED').length === 0 ? (
+                      <EnterpriseEmptyState icon={Video} title="No Upcoming Classes" description="Zoom class invitations appear here when published by Founder." />
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                        {classes.filter((c) => c.status !== 'CANCELLED').slice(0, 4).map((c) => (
+                          <div key={c.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                            <div>
+                              <div style={{ fontWeight: 700, color: '#fff', fontSize: '0.84rem' }}>{c.title}</div>
+                              <div style={{ fontSize: '0.73rem', color: '#94a3b8' }}>{c.class_date} • {c.start_time} IST</div>
+                            </div>
+                            {c.external_meeting_url && (
+                              <a href={c.external_meeting_url} target="_blank" rel="noreferrer" className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.72rem', textDecoration: 'none' }}>
+                                Join Class
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </EnterpriseCard>
+
+                  <EnterpriseCard title="Company Announcements & Notifications" subtitle="Recent company notices and account alerts.">
+                    {announcements.length === 0 && notifications.length === 0 ? (
+                      <EnterpriseEmptyState icon={Megaphone} title="All Caught Up" description="No recent announcements or alerts." />
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                        {announcements.slice(0, 3).map((a) => (
+                          <div key={a.id} className="kav-ent-card-soft" style={{ fontSize: '0.77rem' }}>
+                            <strong style={{ color: '#93c5fd' }}>[{a.category}] {a.title}</strong>
+                            <div style={{ color: '#cbd5e1', marginTop: '0.2rem' }}>{a.content}</div>
+                          </div>
+                        ))}
+                        {notifications.slice(0, 3).map((n) => (
+                          <div key={n.id} className="kav-ent-card-soft" style={{ fontSize: '0.76rem' }}>
+                            <strong style={{ color: '#fff' }}>{n.title}</strong>
+                            <div style={{ color: '#94a3b8', marginTop: '0.15rem' }}>{n.message}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </EnterpriseCard>
+                </div>
+              </div>
+            )}
+
+            {/* 2. MY PROFILE & SETTINGS */}
+            {tab === 'profile' && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+                <EnterpriseCard title="Employee Profile & Qualifications" subtitle="Update personal information, technical skills, and profile photograph.">
+                  <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    <EnterpriseField label="Profile Picture (PNG/JPG)">
+                      <input type="file" accept="image/png,image/jpeg,image/webp" className="kav-ent-input" onChange={handlePhotoUpload} />
+                    </EnterpriseField>
+                    <EnterpriseField label="Full Name">
+                      <input className="kav-ent-input" value={profileForm.name} onChange={(e) => setProfileForm((p) => ({ ...p, name: e.target.value }))} />
+                    </EnterpriseField>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.55rem' }}>
+                      <EnterpriseField label="Mobile Number">
+                        <input className="kav-ent-input" value={profileForm.phone} onChange={(e) => setProfileForm((p) => ({ ...p, phone: e.target.value }))} />
+                      </EnterpriseField>
+                      <EnterpriseField label="Location">
+                        <input className="kav-ent-input" value={profileForm.location} onChange={(e) => setProfileForm((p) => ({ ...p, location: e.target.value }))} />
+                      </EnterpriseField>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.55rem' }}>
+                      <EnterpriseField label="Designation">
+                        <input className="kav-ent-input" value={profileForm.designation} onChange={(e) => setProfileForm((p) => ({ ...p, designation: e.target.value }))} />
+                      </EnterpriseField>
+                      <EnterpriseField label="Education Qualification">
+                        <input className="kav-ent-input" value={profileForm.qualification} onChange={(e) => setProfileForm((p) => ({ ...p, qualification: e.target.value }))} />
+                      </EnterpriseField>
+                    </div>
+                    <EnterpriseField label="Technical Skills (comma-separated)">
+                      <input className="kav-ent-input" value={profileForm.skillsText} onChange={(e) => setProfileForm((p) => ({ ...p, skillsText: e.target.value }))} />
+                    </EnterpriseField>
+                    <button disabled={saving} type="submit" className="kav-ent-btn kav-ent-btn-primary">
+                      <User size={14} /> Save Profile Details
+                    </button>
+                  </form>
+                </EnterpriseCard>
+
+                <EnterpriseCard title="Security, Portfolio & Password" subtitle="Portfolio links from your verified dossier and credential rotation.">
+                  {application && (
+                    <div className="kav-ent-card-soft" style={{ marginBottom: '1rem', fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                      <div><strong style={{ color: '#93c5fd' }}>GitHub:</strong> {application.github_url || 'Not provided'}</div>
+                      <div><strong style={{ color: '#93c5fd' }}>LinkedIn:</strong> {application.linkedin_url || 'Not provided'}</div>
+                      <div><strong style={{ color: '#93c5fd' }}>Portfolio:</strong> {application.portfolio_url || 'Not provided'}</div>
+                    </div>
+                  )}
+                  <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    <EnterpriseField label="Current Password">
+                      <input required type="password" className="kav-ent-input" value={pwForm.currentPassword} onChange={(e) => setPwForm((p) => ({ ...p, currentPassword: e.target.value }))} />
+                    </EnterpriseField>
+                    <EnterpriseField label="New Password (min 6 chars)">
+                      <input required type="password" minLength={6} className="kav-ent-input" value={pwForm.newPassword} onChange={(e) => setPwForm((p) => ({ ...p, newPassword: e.target.value }))} />
+                    </EnterpriseField>
+                    <EnterpriseField label="Confirm New Password">
+                      <input required type="password" minLength={6} className="kav-ent-input" value={pwForm.confirmPassword} onChange={(e) => setPwForm((p) => ({ ...p, confirmPassword: e.target.value }))} />
+                    </EnterpriseField>
+                    <button type="submit" disabled={saving} className="kav-ent-btn kav-ent-btn-emerald">
+                      <KeyRound size={14} /> Update Password
+                    </button>
+                  </form>
+                  <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid rgba(148,163,184,0.16)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Sign out cleanly:</span>
+                    <button type="button" onClick={logout} className="kav-ent-btn kav-ent-btn-danger">
+                      <LogOut size={14} /> Logout
+                    </button>
+                  </div>
+                </EnterpriseCard>
+              </div>
+            )}
+
+            {/* 3. MY APPLICATION */}
+            {tab === 'application' && (
+              <EnterpriseCard title="My Recruitment & Application History" subtitle={application ? `Application ID: ${application.id} • Current Stage: ${application.workflow_stage || application.status}` : 'Preserved candidate history'}>
+                {!application ? (
+                  <EnterpriseEmptyState icon={FileText} title="Direct Employee Account" description="This employee account was provisioned directly by Administrator." />
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                    <div className="kav-ent-card-soft" style={{ fontSize: '0.82rem' }}>
+                      <strong>Position:</strong> {application.preferred_job_role || 'Engineering'} • <strong>Department:</strong> {application.preferred_department || 'Engineering'} • <strong>Status:</strong> {application.workflow_stage || application.status}
+                    </div>
+                    {appHistory.map((h) => (
+                      <div key={h.id} className="kav-ent-card-soft" style={{ fontSize: '0.76rem' }}>
+                        <strong style={{ color: '#93c5fd' }}>{h.to_status}</strong> — {h.note}
+                        <div style={{ color: '#64748b', marginTop: '0.2rem' }}>{new Date(h.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </EnterpriseCard>
+            )}
+
+            {/* 4. MY EXAMINATIONS (EXTERNAL LINKS) */}
+            {tab === 'examinations' && (
+              <EnterpriseCard title="My Assigned External Examinations" subtitle="Open external assessment URLs provided by KAVRON Founder. Administrator confirms completion & results.">
+                {externalExams.length === 0 ? (
+                  <EnterpriseEmptyState icon={Award} title="No External Examinations Assigned" description="When Administrator assigns an external test link to you, it appears here with deadline and results." />
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '0.85rem' }}>
+                    {externalExams.map((ex) => (
+                      <div key={ex.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <strong style={{ color: '#fff', fontSize: '0.9rem' }}>{ex.title}</strong>
+                          <EnterpriseBadge tone={ex.status === 'COMPLETED' ? 'emerald' : 'blue'}>{ex.status}</EnterpriseBadge>
+                        </div>
+                        {ex.instructions && <p style={{ fontSize: '0.76rem', color: '#cbd5e1', margin: 0 }}>{ex.instructions}</p>}
+                        {ex.deadline_at && <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Deadline: <strong>{ex.deadline_at}</strong></div>}
+                        {ex.status === 'COMPLETED' && (
+                          <div style={{ padding: '0.5rem', borderRadius: '8px', backgroundColor: 'rgba(16,185,129,0.12)', fontSize: '0.76rem', color: '#6ee7b7' }}>
+                            Result: {ex.result_status} {ex.score_summary ? `(${ex.score_summary})` : ''} {ex.admin_remarks ? `— ${ex.admin_remarks}` : ''}
+                          </div>
+                        )}
+                        {ex.exam_status !== 'CLOSED' && (
+                          <button type="button" disabled={saving} onClick={() => handleOpenExternalExam(ex)} className="kav-ent-btn kav-ent-btn-primary" style={{ alignSelf: 'flex-start', fontSize: '0.76rem' }}>
+                            <ExternalLink size={13} /> Open External Examination
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </EnterpriseCard>
+            )}
+
+            {/* 5. MY INTERVIEWS */}
+            {tab === 'interviews' && (
+              <EnterpriseCard title="My Video Interviews (Asia/Kolkata IST)" subtitle="Scheduled Zoom / Google Meet interview links and history.">
+                {interviews.length === 0 ? (
+                  <EnterpriseEmptyState icon={Video} title="No Video Interviews Recorded" description="Approved interview dates, IST times, and meeting links appear here." />
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                    {interviews.map((iv) => (
+                      <div key={iv.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                        <div>
+                          <div style={{ fontWeight: 800, color: '#fff', fontSize: '0.9rem' }}>{iv.scheduled_date} at {iv.scheduled_time} IST ({iv.duration_minutes || 30} min)</div>
+                          <div style={{ fontSize: '0.75rem', color: '#93c5fd', marginTop: '0.2rem' }}>{iv.meeting_platform} • Status: {iv.status}</div>
+                          {iv.invitation_message && <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '0.2rem' }}>{iv.invitation_message}</div>}
+                        </div>
+                        {iv.external_meeting_url && ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) && (
+                          <a href={iv.external_meeting_url} target="_blank" rel="noreferrer" className="kav-ent-btn kav-ent-btn-emerald" style={{ textDecoration: 'none', fontSize: '0.78rem' }}>
+                            <Video size={14} /> Join Interview
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </EnterpriseCard>
+            )}
+
+            {/* 6. MY TRAINING (ZOOM CLASSES & STUDY MATERIALS) */}
+            {tab === 'training' && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+                <EnterpriseCard title="Zoom Live Classes (Founder-Led)" subtitle="Upcoming and past training sessions coordinated by Karthik C.">
+                  {classes.length === 0 ? (
+                    <EnterpriseEmptyState icon={Video} title="No Classes Assigned Yet" description="Upcoming Zoom classes scheduled for your department or email appear here." />
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                      {classes.map((cls) => (
+                        <div key={cls.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <strong style={{ color: '#fff', fontSize: '0.88rem' }}>{cls.title}</strong>
+                            <EnterpriseBadge tone={cls.status === 'CANCELLED' ? 'rose' : 'emerald'}>{cls.status}</EnterpriseBadge>
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: '#cbd5e1' }}>
+                            {cls.subject || cls.topic} • {cls.class_date} {cls.start_time} IST • Instructor: {cls.instructor_name || 'Karthik C.'}
+                          </div>
+                          {cls.description && <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>{cls.description}</div>}
+                          {cls.external_meeting_url && cls.status !== 'CANCELLED' && (
+                            <a href={cls.external_meeting_url} target="_blank" rel="noreferrer" className="kav-ent-btn kav-ent-btn-primary" style={{ alignSelf: 'flex-start', textDecoration: 'none', fontSize: '0.75rem' }}>
+                              <ExternalLink size={13} /> Join Class on {cls.meeting_platform || 'Zoom'}
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </EnterpriseCard>
+
+                <EnterpriseCard title="Shared Study Materials & Learning Links" subtitle="PDFs, GitHub repositories, syllabus guides & reference URLs.">
+                  {materials.length === 0 ? (
+                    <EnterpriseEmptyState icon={BookOpen} title="No Study Resources Yet" description="Documents and study links published by Karthik C. appear here." />
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                      {materials.map((m) => (
+                        <div key={m.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem' }}>
+                          <div>
+                            <div style={{ fontWeight: 700, color: '#fff', fontSize: '0.84rem' }}>{m.title}</div>
+                            <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{m.source_type} • {m.description || 'Study Resource'}</div>
+                          </div>
+                          {m.url && (
+                            <a href={m.url} target="_blank" rel="noreferrer" className="kav-ent-btn kav-ent-btn-ghost" style={{ textDecoration: 'none', fontSize: '0.73rem' }}>
+                              <ExternalLink size={12} /> Open
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </EnterpriseCard>
+              </div>
+            )}
+
+            {/* 7. MY TASKS */}
+            {tab === 'tasks' && (
+              <EnterpriseCard title="My Assigned Tasks & Deliverables" subtitle="Update task status, submit project URLs or deliverables, and review Administrator feedback.">
+                {tasks.length === 0 ? (
+                  <EnterpriseEmptyState icon={ClipboardList} title="No Assigned Tasks" description="Engineering and training assignments from Administrator appear here." />
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {tasks.map((t) => {
+                      const d = taskSubmissions[t.id] || {
+                        submissionUrl: t.submission_url || '',
+                        deliverableNote: t.deliverable_note || ''
+                      };
+                      return (
+                        <div key={t.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <div>
+                              <strong style={{ color: '#fff', fontSize: '0.92rem' }}>{t.title}</strong>
+                              <div style={{ fontSize: '0.73rem', color: '#94a3b8' }}>Priority: {t.priority} • Deadline: {t.deadline_at || 'N/A'}</div>
+                            </div>
+                            <EnterpriseBadge tone={t.status === 'COMPLETED' ? 'emerald' : t.status === 'REVISIONS_REQUIRED' ? 'rose' : 'blue'}>{t.status}</EnterpriseBadge>
+                          </div>
+                          {t.description && <div style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>{t.description}</div>}
+                          {t.admin_feedback && (
+                            <div style={{ padding: '0.55rem', borderRadius: '8px', backgroundColor: 'rgba(59,130,246,0.12)', fontSize: '0.76rem', color: '#bfdbfe' }}>
+                              <strong>Admin Feedback:</strong> {t.admin_feedback}
+                            </div>
+                          )}
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.5rem', alignItems: 'center' }}>
+                            <input
+                              className="kav-ent-input"
+                              placeholder="Project / GitHub / Deliverable URL..."
+                              value={d.submissionUrl}
+                              onChange={(e) => setTaskSubmissions((p) => ({ ...p, [t.id]: { ...d, submissionUrl: e.target.value } }))}
+                            />
+                            <input
+                              className="kav-ent-input"
+                              placeholder="Submission note..."
+                              value={d.deliverableNote}
+                              onChange={(e) => setTaskSubmissions((p) => ({ ...p, [t.id]: { ...d, deliverableNote: e.target.value } }))}
+                            />
+                            <div style={{ display: 'flex', gap: '0.4rem' }}>
+                              <button disabled={saving} type="button" onClick={() => handleTaskUpdate(t, 'IN_PROGRESS')} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.73rem' }}>In Progress</button>
+                              <button disabled={saving} type="button" onClick={() => handleTaskUpdate(t, 'SUBMITTED')} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.73rem' }}>Submit Deliverable</button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </EnterpriseCard>
+            )}
+
+            {/* 8. NOTIFICATIONS & ANNOUNCEMENTS */}
+            {tab === 'notifications' && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+                <EnterpriseCard title="Company & Training Announcements" subtitle="Broadcast updates published by KARVAN Founder.">
+                  {announcements.length === 0 ? (
+                    <EnterpriseEmptyState icon={Megaphone} title="No Announcements" description="Company-wide notices appear here." />
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                      {announcements.map((a) => (
+                        <div key={a.id} className="kav-ent-card-soft" style={{ fontSize: '0.8rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <strong style={{ color: '#fff' }}>{a.title}</strong>
+                            <EnterpriseBadge tone="blue">{a.category}</EnterpriseBadge>
+                          </div>
+                          <div style={{ color: '#cbd5e1', marginTop: '0.35rem', whiteSpace: 'pre-line' }}>{a.content}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </EnterpriseCard>
+
+                <EnterpriseCard title="Account & Activity Alerts" subtitle="Real-time alerts for interviews, exams, classes, and tasks.">
+                  {notifications.length === 0 ? (
+                    <EnterpriseEmptyState icon={Bell} title="No Alerts Yet" description="All personal notifications appear here." />
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                      {notifications.map((n) => (
+                        <div key={n.id} className="kav-ent-card-soft" style={{ fontSize: '0.78rem' }}>
+                          <div style={{ fontWeight: 700, color: '#fff' }}>{n.title}</div>
+                          <div style={{ color: '#cbd5e1', marginTop: '0.2rem' }}>{n.message}</div>
+                          <div style={{ color: '#64748b', fontSize: '0.71rem', marginTop: '0.25rem' }}>{new Date(n.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </EnterpriseCard>
+              </div>
+            )}
+
+            {/* EXISTING PROJECT ENGINEERING & COMPANY OS TABS (PRESERVED!) */}
             {tab === 'workspace' && (
               projects.length === 0 ? (
-                <div style={{ padding: '3rem', textAlign: 'center', backgroundColor: '#0c111e', borderRadius: '16px', color: '#94a3b8' }}>
-                  No projects assigned to you yet. You will be notified via email and in-app alerts when the Administrator assigns a project.
-                </div>
+                <EnterpriseEmptyState icon={Briefcase} title="No Projects Assigned Yet" description="You will be notified when Administrator assigns a client build." />
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -196,7 +799,7 @@ export default function EmployeeDashboard() {
                           setEmpStatus(p.employeeStatus || 'Assigned');
                           setProgressPct(Number(p.progressPercent || 35));
                         }}
-                        className={p.id === activeProject?.id ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                        className={p.id === activeProject?.id ? 'kav-ent-btn kav-ent-btn-primary' : 'kav-ent-btn kav-ent-btn-ghost'}
                       >
                         {p.projectName} ({p.status})
                       </button>
@@ -205,7 +808,6 @@ export default function EmployeeDashboard() {
 
                   {activeProject && (
                     <>
-                      {/* White Luxury Project Progress & Tasks Telemetry */}
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
                         <LuxuryScoreGauge
                           label="Current Build Completion"
@@ -227,56 +829,15 @@ export default function EmployeeDashboard() {
                         />
                       </div>
 
-                      {/* Project Overview & Strict Isolation Notice */}
-                      <div style={{ backgroundColor: '#0c111e', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.5rem' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem' }}>
-                          <div>
-                            <span style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: '#22D3EE' }}>{activeProject.id} • {activeProject.projectCategory}</span>
-                            <h2 style={{ color: '#fff', fontSize: '1.35rem', margin: '0.25rem 0' }}>{activeProject.projectName}</h2>
-                            <div style={{ fontSize: '0.82rem', color: '#94a3b8', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-                              <span><Clock size={13} /> Deadline: <strong style={{ color: '#fff' }}>{activeProject.expectedDeliveryDate || 'TBD'}</strong></span>
-                              <span>Assigned Status: <strong style={{ color: '#22D3EE' }}>{activeProject.employeeStatus}</strong></span>
-                              <span>Your Share Allocation: <strong style={{ color: '#10b981' }}>₹{Number(activeProject.employeeShareInr || 0).toLocaleString('en-IN')}</strong></span>
-                            </div>
-                          </div>
-                          <div style={{ textAlign: 'right' }}>
-                            <span className="badge badge-primary">{activeProject.progressPercent}% Complete</span>
-                          </div>
-                        </div>
-
-                        {activeProject.approvedSummaryForEmployee && (
-                          <div style={{ padding: '0.85rem', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: '10px', fontSize: '0.84rem', color: '#cbd5e1', marginBottom: '0.85rem' }}>
-                            <strong>Approved Project Description:</strong> {activeProject.approvedSummaryForEmployee}
-                          </div>
-                        )}
-                        {activeProject.adminInstructions && (
-                          <div style={{ padding: '0.85rem', backgroundColor: 'rgba(37,99,235,0.1)', border: '1px solid rgba(37,99,235,0.35)', borderRadius: '10px', fontSize: '0.84rem', color: '#bfdbfe', marginBottom: '0.85rem' }}>
-                            <strong>Admin Instructions:</strong> {activeProject.adminInstructions}
-                          </div>
-                        )}
-                        {activeProject.specifications?.specDocumentMarkdown && (
-                          <details style={{ marginTop: '0.5rem' }}>
-                            <summary style={{ cursor: 'pointer', color: '#22D3EE', fontSize: '0.84rem', fontWeight: 700 }}>
-                              <FileText size={14} /> View Approved Technical Specifications Document
-                            </summary>
-                            <pre style={{ whiteSpace: 'pre-wrap', padding: '1rem', backgroundColor: '#070a12', borderRadius: '10px', color: '#cbd5e1', fontSize: '0.78rem', marginTop: '0.5rem' }}>
-                              {activeProject.specifications.specDocumentMarkdown}
-                            </pre>
-                          </details>
-                        )}
-                      </div>
-
-                      {/* Tasks & Progress Submission */}
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
-                        <div style={{ backgroundColor: '#0c111e', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.35rem' }}>
+                        <div className="kav-ent-card">
                           <h4 style={{ color: '#fff', fontSize: '1.02rem', marginBottom: '0.85rem' }}>Assigned Tasks & Progress Update</h4>
-
                           {(activeProject.tasks || []).length > 0 && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginBottom: '1rem' }}>
                               {activeProject.tasks.map((t) => (
                                 <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.55rem 0.75rem', backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: '8px', fontSize: '0.8rem' }}>
                                   <span style={{ color: '#fff' }}>{t.title}</span>
-                                  <select className="form-control" style={{ width: '130px', padding: '0.25rem 0.4rem', fontSize: '0.74rem', backgroundColor: '#090d18', color: '#fff' }} value={t.status} onChange={(e) => handleTaskToggle(t.id, e.target.value)}>
+                                  <select className="kav-ent-select" style={{ width: '140px' }} value={t.status} onChange={(e) => handleProjectTaskToggle(t.id, e.target.value)}>
                                     <option value="TODO">TODO</option>
                                     <option value="IN_PROGRESS">IN_PROGRESS</option>
                                     <option value="SUBMITTED">SUBMITTED</option>
@@ -287,19 +848,17 @@ export default function EmployeeDashboard() {
                           )}
 
                           <form onSubmit={handleUpdateProgress} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                            <div>
-                              <label className="form-label" style={{ fontSize: '0.78rem' }}>Development Stage</label>
-                              <select className="form-control" style={{ backgroundColor: '#090d18', color: '#fff' }} value={empStatus} onChange={(e) => setEmpStatus(e.target.value)}>
+                            <EnterpriseField label="Development Stage">
+                              <select className="kav-ent-select" value={empStatus} onChange={(e) => setEmpStatus(e.target.value)}>
                                 {EMP_STATUS_OPTIONS.map((st) => <option key={st} value={st}>{st}</option>)}
                               </select>
-                            </div>
-                            <div>
-                              <label className="form-label" style={{ fontSize: '0.78rem' }}>Progress ({progressPct}%)</label>
+                            </EnterpriseField>
+                            <EnterpriseField label={`Progress (${progressPct}%)`}>
                               <input type="range" min={0} max={95} value={progressPct} onChange={(e) => setProgressPct(Number(e.target.value))} style={{ width: '100%' }} />
-                            </div>
-                            <input className="form-control" placeholder="Staging / Deployment URL (optional)" value={deploymentUrl} onChange={(e) => setDeploymentUrl(e.target.value)} />
-                            <textarea rows={2} className="form-control" placeholder="Deliverable summary or technical difficulty report..." value={deliverableNotes} onChange={(e) => setDeliverableNotes(e.target.value)} />
-                            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', alignSelf: 'flex-start', gap: '0.35rem' }}>
+                            </EnterpriseField>
+                            <input className="kav-ent-input" placeholder="Staging / Deployment URL (optional)" value={deploymentUrl} onChange={(e) => setDeploymentUrl(e.target.value)} />
+                            <textarea rows={2} className="kav-ent-textarea" placeholder="Deliverable summary or technical difficulty report..." value={deliverableNotes} onChange={(e) => setDeliverableNotes(e.target.value)} />
+                            <label className="kav-ent-btn kav-ent-btn-ghost" style={{ cursor: 'pointer', alignSelf: 'flex-start' }}>
                               <UploadCloud size={14} /> Upload Development Files ({deliverableFiles.length})
                               <input
                                 type="file"
@@ -312,13 +871,12 @@ export default function EmployeeDashboard() {
                                 }}
                               />
                             </label>
-                            <button type="submit" disabled={saving} className="btn btn-primary btn-sm" style={{ gap: '0.35rem' }}>
+                            <button type="submit" disabled={saving} className="kav-ent-btn kav-ent-btn-primary">
                               <Send size={14} /> {saving ? 'Submitting...' : 'Save Progress & Submit Work for Review'}
                             </button>
                           </form>
                         </div>
 
-                        {/* Strictly Isolated Admin <-> Employee Private Chat */}
                         <ProjectPrivateChat
                           projectId={activeProject.id}
                           channelType="ADMIN_EMPLOYEE"
@@ -327,7 +885,6 @@ export default function EmployeeDashboard() {
                         />
                       </div>
 
-                      {/* GitHub Repo Verification Submission & Payout Requests */}
                       <EmployeeV2Panels activeProject={activeProject} projects={projects} onUpdated={loadWorkspace} />
                     </>
                   )}
@@ -336,47 +893,28 @@ export default function EmployeeDashboard() {
             )}
 
             {tab === 'ai-tasks' && <EmployeeAiTasksPanel currentUserEmail={currentUser.email} />}
-
             {tab === 'enterprise-hub' && <EnterpriseEmployeeHub projects={projects} />}
-
             {tab === 'department-os' && <EmployeeDepartmentOs />}
 
-            {tab === 'training-academy' && <EmployeeTrainingAcademy />}
-
             {tab === 'payments' && (
-              <div style={{ backgroundColor: '#0c111e', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.5rem' }}>
-                <h3 style={{ color: '#fff', fontSize: '1.15rem', marginBottom: '1rem' }}>My Payment Records (30% Policy Share)</h3>
+              <EnterpriseCard title="My Payment Records (30% Policy Share)">
                 {payouts.length === 0 ? (
-                  <p style={{ color: '#94a3b8', fontSize: '0.86rem' }}>No payout disbursements recorded yet. Payouts become eligible after client approval and admin verification.</p>
+                  <p style={{ color: '#94a3b8', fontSize: '0.86rem' }}>No payout disbursements recorded yet.</p>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                     {payouts.map((pay) => (
-                      <div key={pay.id} style={{ padding: '0.85rem 1rem', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.03)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.84rem' }}>
+                      <div key={pay.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.84rem' }}>
                         <div>
                           <strong style={{ color: '#fff' }}>₹{Number(pay.payout_amount_inr).toLocaleString('en-IN')}</strong>
                           <span style={{ color: '#94a3b8', marginLeft: '0.5rem' }}>({pay.project_id} • {pay.employee_share_percent}% share)</span>
                         </div>
                         <span style={{ fontFamily: 'var(--font-mono)', color: '#22D3EE' }}>{pay.transaction_reference}</span>
-                        <span className="badge badge-success"><CheckCircle2 size={12} /> {pay.payout_status}</span>
+                        <EnterpriseBadge tone="emerald"><CheckCircle2 size={12} /> {pay.payout_status}</EnterpriseBadge>
                       </div>
                     ))}
                   </div>
                 )}
-              </div>
-            )}
-
-            {tab === 'profile' && profile && (
-              <div style={{ backgroundColor: '#0c111e', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.5rem', maxWidth: '680px' }}>
-                <h3 style={{ color: '#fff', fontSize: '1.15rem', marginBottom: '0.75rem' }}>Employee Profile & Verified Skills</h3>
-                <div style={{ fontSize: '0.86rem', color: '#cbd5e1', lineHeight: 1.7 }}>
-                  <div><strong>Name:</strong> {profile.name}</div>
-                  <div><strong>Email:</strong> {profile.email}</div>
-                  <div><strong>Education:</strong> {profile.education || 'N/A'}</div>
-                  <div><strong>Experience:</strong> {profile.experienceYears} years</div>
-                  <div><strong>Skills:</strong> {(profile.skills || []).join(', ') || 'None listed'}</div>
-                  <div><strong>Availability:</strong> <span className="badge badge-primary">{profile.availabilityStatus}</span></div>
-                </div>
-              </div>
+              </EnterpriseCard>
             )}
           </WorkspaceShell>
         )}

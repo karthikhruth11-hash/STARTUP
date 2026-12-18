@@ -1,18 +1,24 @@
 import { isAuthorizedAdminSession } from './db.js';
 import {
   adminDecideEmployeeTraining,
+  adminManageEmployeeAccount,
   assessEmployeeSkillsWithAi,
+  changeEmployeePassword,
   createTrainingClass,
   createTrainingSource,
   deleteTrainingSource,
+  getAdminEmployeesOverview,
   getAdminTrainingOverview,
   getClassroomJoinInfo,
+  getEmployeeEnterprisePortalOverview,
   getEmployeeTrainingPortal,
   markTrainingSourceProgress,
   pollRtcSignals,
   postRtcSignal,
+  updateEmployeeAccountSettings,
   updateTrainingClassStatus,
-  updateTrainingSettings
+  updateTrainingSettings,
+  updateTrainingSource
 } from './trainingAcademyDb.js';
 
 function sendJson(res, statusCode, data) {
@@ -52,6 +58,11 @@ export async function handleTrainingAcademyRequest({
   if (
     !pathname.startsWith('/api/training') &&
     !pathname.startsWith('/api/admin/training') &&
+    pathname !== '/api/admin/employees-overview' &&
+    !pathname.startsWith('/api/admin/employees/') &&
+    pathname !== '/api/employee/portal-overview' &&
+    pathname !== '/api/employee/account' &&
+    pathname !== '/api/employee/change-password' &&
     pathname !== '/api/rtc/signal'
   ) {
     return false;
@@ -138,12 +149,82 @@ export async function handleTrainingAcademyRequest({
         return true;
       }
 
-      const srcDelMatch = pathname.match(/^\/api\/admin\/training\/sources\/([^/]+)$/);
-      if (srcDelMatch && method === 'DELETE') {
-        const r = deleteTrainingSource(session, decodeURIComponent(srcDelMatch[1]), dbPath, env);
+      const srcMatch = pathname.match(/^\/api\/admin\/training\/sources\/([^/]+)$/);
+      if (srcMatch && method === 'PUT') {
+        const body = parseJsonSafe(await readRawBody(req));
+        const r = updateTrainingSource(session, decodeURIComponent(srcMatch[1]), body, dbPath, env);
         sendJson(res, r.ok ? 200 : (r.status || 400), r);
         return true;
       }
+      if (srcMatch && method === 'DELETE') {
+        const r = deleteTrainingSource(session, decodeURIComponent(srcMatch[1]), dbPath, env);
+        sendJson(res, r.ok ? 200 : (r.status || 400), r);
+        return true;
+      }
+    }
+
+    // Unified Admin Employees Overview & Account Controls
+    if (pathname === '/api/admin/employees-overview' && method === 'GET') {
+      if (!session) {
+        sendJson(res, 401, { ok: false, error: 'Authentication required.' });
+        return true;
+      }
+      if (!isAuthorizedAdminSession(session, env)) {
+        sendJson(res, 403, { ok: false, error: 'Administrator privileges required.' });
+        return true;
+      }
+      const r = getAdminEmployeesOverview(session, dbPath, env);
+      sendJson(res, r.ok ? 200 : (r.status || 400), r);
+      return true;
+    }
+
+    const adminEmpActMatch = pathname.match(/^\/api\/admin\/employees\/([^/]+)\/account-action$/);
+    if (adminEmpActMatch && method === 'POST') {
+      if (!session) {
+        sendJson(res, 401, { ok: false, error: 'Authentication required.' });
+        return true;
+      }
+      if (!isAuthorizedAdminSession(session, env)) {
+        sendJson(res, 403, { ok: false, error: 'Administrator privileges required.' });
+        return true;
+      }
+      const body = parseJsonSafe(await readRawBody(req));
+      const r = adminManageEmployeeAccount(session, decodeURIComponent(adminEmpActMatch[1]), body, dbPath, env);
+      sendJson(res, r.ok ? 200 : (r.status || 400), r);
+      return true;
+    }
+
+    // Enterprise Employee Portal Overview & Account Settings
+    if (pathname === '/api/employee/portal-overview' && method === 'GET') {
+      if (!session) {
+        sendJson(res, 401, { ok: false, error: 'Authentication required.' });
+        return true;
+      }
+      const r = getEmployeeEnterprisePortalOverview(session, dbPath, env);
+      sendJson(res, r.ok ? 200 : (r.status || 400), r);
+      return true;
+    }
+
+    if (pathname === '/api/employee/account' && method === 'PUT') {
+      if (!session) {
+        sendJson(res, 401, { ok: false, error: 'Authentication required.' });
+        return true;
+      }
+      const body = parseJsonSafe(await readRawBody(req, 4 * 1024 * 1024));
+      const r = updateEmployeeAccountSettings(session, body, dbPath, env);
+      sendJson(res, r.ok ? 200 : (r.status || 400), r);
+      return true;
+    }
+
+    if (pathname === '/api/employee/change-password' && method === 'POST') {
+      if (!session) {
+        sendJson(res, 401, { ok: false, error: 'Authentication required.' });
+        return true;
+      }
+      const body = parseJsonSafe(await readRawBody(req));
+      const r = changeEmployeePassword(session, body, dbPath);
+      sendJson(res, r.ok ? 200 : (r.status || 400), r);
+      return true;
     }
 
     // Employee / Trainee Classroom & Portal Routes

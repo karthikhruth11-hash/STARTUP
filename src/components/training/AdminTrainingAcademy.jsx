@@ -1,189 +1,159 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Award,
   BookOpen,
-  Brain,
+  CheckCircle2,
+  ClipboardList,
   ExternalLink,
-  GraduationCap,
-  Play,
+  Megaphone,
   Plus,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
   Trash2,
-  Users,
   Video
 } from 'lucide-react';
 import { apiRequest } from '../../utils/apiClient';
-import LiveTrainingClassroom from './LiveTrainingClassroom';
+import {
+  EnterpriseBadge,
+  EnterpriseCard,
+  EnterpriseEmptyState,
+  EnterpriseField,
+  EnterpriseSkeleton,
+  EnterpriseStatCard,
+  EnterpriseToast
+} from '../ui/EnterpriseUi';
 
 export default function AdminTrainingAcademy() {
-  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [activeClassId, setActiveClassId] = useState('');
+  const [subTab, setSubTab] = useState('classes'); // 'classes' | 'materials' | 'tasks' | 'announcements'
 
-  // Fee policy controls (Free for first 10 employees!)
-  const [feeForm, setFeeForm] = useState({ freeSlotsLimit: 10, postLimitFeeInr: 0, feeCollectionEnabled: false, batchLabel: '' });
+  const [trainingOverview, setTrainingOverview] = useState({ classes: [], sources: [] });
+  const [coordOverview, setCoordOverview] = useState({ stats: {}, upcomingClasses: [], tasks: [], announcements: [] });
+  const [employees, setEmployees] = useState([]);
 
-  // Employee Verification -> Interview -> AI Basics/Language Assessment
-  const [evalTarget, setEvalTarget] = useState({
-    employeeEmail: '',
-    employeeName: '',
-    profileVerified: true,
-    interviewCompleted: true,
-    skillsText: 'HTML, CSS, JavaScript, React, SQL',
-    interviewNotes: '',
-    basicsScore: '',
-    notes: ''
-  });
-  const [latestAssessment, setLatestAssessment] = useState(null);
-
-  // Schedule/Launch Live Zoom-style Class
+  // Class Form (Founder-led Zoom / External Live Class Coordination)
+  const [editingClassId, setEditingClassId] = useState('');
   const [classForm, setClassForm] = useState({
     title: '',
-    trackLevel: 'BASICS_TRAINING',
-    topic: '',
-    languageFocus: 'JavaScript, React & SQL Basics',
+    subject: 'Full-Stack Engineering',
+    description: '',
+    classDate: new Date().toISOString().slice(0, 10),
+    startTime: '18:00',
+    endTime: '19:00',
     durationMinutes: 60,
-    whiteboardNotes: '',
-    startImmediately: true
+    meetingPlatform: 'ZOOM',
+    externalMeetingUrl: '',
+    department: 'ALL',
+    assignedEmails: ''
   });
 
-  // Publish Study Source
-  const [sourceForm, setSourceForm] = useState({
+  // Study Material Form
+  const [materialForm, setMaterialForm] = useState({
+    id: '',
     title: '',
+    sourceType: 'PDF',
+    resourceCategory: 'PDF',
     trackLevel: 'BASICS_TRAINING',
-    category: 'Study Guide',
-    languageTag: 'JavaScript / Web',
-    resourceUrl: '',
-    contentMarkdown: ''
+    department: 'ALL',
+    assignedEmails: '',
+    url: '',
+    description: '',
+    isPublished: true
   });
 
-  const loadOverview = useCallback(async () => {
+  // Task Form + Review Draft
+  const [taskForm, setTaskForm] = useState({
+    title: '',
+    description: '',
+    priority: 'HIGH',
+    deadlineAt: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
+    instructions: '',
+    assignedEmail: '',
+    department: ''
+  });
+  const [taskReviewDraft, setTaskReviewDraft] = useState({});
+
+  // Company Announcement Form
+  const [announceForm, setAnnounceForm] = useState({
+    title: '',
+    category: 'GENERAL',
+    content: '',
+    audienceType: 'ALL',
+    audienceTarget: ''
+  });
+
+  const loadAll = useCallback(async () => {
     try {
-      const res = await apiRequest('/api/admin/training/overview');
-      setData(res);
-      if (res.policy) {
-        setFeeForm({
-          freeSlotsLimit: res.policy.freeSlotsLimit || 10,
-          postLimitFeeInr: res.policy.postLimitFeeInr || 0,
-          feeCollectionEnabled: Boolean(res.policy.feeCollectionEnabled),
-          batchLabel: res.policy.batchLabel || ''
-        });
-      }
-      if (!evalTarget.employeeEmail && res.candidates?.[0]) {
-        setEvalTarget((p) => ({
-          ...p,
-          employeeEmail: res.candidates[0].email,
-          employeeName: res.candidates[0].name,
-          skillsText: (res.candidates[0].skills || []).join(', ') || p.skillsText
-        }));
-      }
+      const [trnRes, coordRes, dirRes] = await Promise.all([
+        apiRequest('/api/admin/training/overview').catch(() => ({ classes: [], sources: [] })),
+        apiRequest('/api/coordination/admin/overview').catch(() => ({ stats: {}, tasks: [], announcements: [] })),
+        apiRequest('/api/coordination/admin/directory').catch(() => ({ employees: [] }))
+      ]);
+      setTrainingOverview({ classes: trnRes?.classes || [], sources: trnRes?.sources || [] });
+      setCoordOverview(coordRes || {});
+      setEmployees(dirRes?.employees || []);
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Unable to load training coordination hub.');
     } finally {
       setLoading(false);
     }
-  }, [evalTarget.employeeEmail]);
+  }, []);
 
   useEffect(() => {
-    loadOverview();
-  }, [loadOverview]);
+    loadAll();
+  }, [loadAll]);
 
-  const handleSavePolicy = async (e) => {
+  const handleSaveClass = async (e) => {
     e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await apiRequest('/api/admin/training/settings', {
-        method: 'POST',
-        body: JSON.stringify(feeForm)
-      });
-      setNotice('Training Scholarship & Batch Policy saved cleanly.');
-      await loadOverview();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRunAiAssessment = async (e) => {
-    e.preventDefault();
-    if (!evalTarget.employeeEmail.trim()) return;
-    setBusy(true);
     setError('');
     setNotice('');
-    try {
-      const skills = evalTarget.skillsText.split(',').map((s) => s.trim()).filter(Boolean);
-      const res = await apiRequest('/api/admin/training/assess', {
-        method: 'POST',
-        body: JSON.stringify({
-          employeeEmail: evalTarget.employeeEmail.trim(),
-          employeeName: evalTarget.employeeName.trim(),
-          profileVerified: evalTarget.profileVerified,
-          interviewCompleted: evalTarget.interviewCompleted,
-          skills,
-          interviewNotes: evalTarget.interviewNotes,
-          ...(evalTarget.basicsScore !== '' ? { basicsScore: Number(evalTarget.basicsScore) } : {})
-        })
-      });
-      setLatestAssessment(res.assessment);
-      setNotice(`AI Assessment complete for ${res.assessment.employee_name}: Recommended ${res.assessment.ai_recommended_track}.`);
-      await loadOverview();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDecision = async (email, decision) => {
     setBusy(true);
-    setError('');
-    setNotice('');
     try {
-      const res = await apiRequest('/api/admin/training/decide', {
-        method: 'POST',
-        body: JSON.stringify({
-          employeeEmail: email,
-          decision,
-          verifyProfileNow: evalTarget.profileVerified,
-          markInterviewCompletedNow: evalTarget.interviewCompleted,
-          notes: evalTarget.notes
-        })
-      });
-      const seatInfo = res.enrollment
-        ? `Seat #${res.enrollment.seat_number} assigned (Fee: ₹${res.enrollment.fee_amount_inr})`
-        : 'Decision saved';
-      setNotice(`Decision applied: ${decision} — ${seatInfo}.`);
-      setLatestAssessment(res.assessment);
-      await loadOverview();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCreateClass = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const res = await apiRequest('/api/admin/training/classes', {
-        method: 'POST',
-        body: JSON.stringify(classForm)
-      });
-      setNotice(`Training class created: ${res.trainingClass.title} (${res.trainingClass.room_code}).`);
-      setClassForm({ title: '', trackLevel: 'BASICS_TRAINING', topic: '', languageFocus: 'JavaScript, React & SQL Basics', durationMinutes: 60, whiteboardNotes: '', startImmediately: true });
-      await loadOverview();
-      if (res.trainingClass.status === 'LIVE') {
-        setActiveClassId(res.trainingClass.id);
+      if (editingClassId) {
+        await apiRequest(`/api/coordination/admin/classes/${encodeURIComponent(editingClassId)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ ...classForm, notifyEmployees: true })
+        });
+        setNotice('Training class updated and assigned employees notified.');
+      } else {
+        await apiRequest('/api/coordination/admin/classes', {
+          method: 'POST',
+          body: JSON.stringify(classForm)
+        });
+        setNotice('Zoom live class published & email invitations dispatched.');
       }
+      setEditingClassId('');
+      setClassForm({
+        title: '',
+        subject: 'Full-Stack Engineering',
+        description: '',
+        classDate: new Date().toISOString().slice(0, 10),
+        startTime: '18:00',
+        endTime: '19:00',
+        durationMinutes: 60,
+        meetingPlatform: 'ZOOM',
+        externalMeetingUrl: '',
+        department: 'ALL',
+        assignedEmails: ''
+      });
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Unable to save training class.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCancelClass = async (classId) => {
+    setBusy(true);
+    try {
+      await apiRequest(`/api/coordination/admin/classes/${encodeURIComponent(classId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status: 'CANCELLED', notifyEmployees: true })
+      });
+      setNotice('Training class cancelled.');
+      await loadAll();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -191,376 +161,466 @@ export default function AdminTrainingAcademy() {
     }
   };
 
-  const handleCreateSource = async (e) => {
+  const handleSaveMaterial = async (e) => {
     e.preventDefault();
-    setBusy(true);
     setError('');
+    setNotice('');
+    setBusy(true);
     try {
-      await apiRequest('/api/admin/training/sources', {
-        method: 'POST',
-        body: JSON.stringify(sourceForm)
-      });
-      setNotice(`Study source published for ${sourceForm.trackLevel}.`);
-      setSourceForm({ title: '', trackLevel: 'BASICS_TRAINING', category: 'Study Guide', languageTag: 'JavaScript / Web', resourceUrl: '', contentMarkdown: '' });
-      await loadOverview();
+      if (materialForm.id) {
+        await apiRequest(`/api/coordination/admin/materials/${encodeURIComponent(materialForm.id)}`, {
+          method: 'PUT',
+          body: JSON.stringify(materialForm)
+        });
+        setNotice('Study material updated.');
+      } else {
+        await apiRequest('/api/coordination/admin/materials', {
+          method: 'POST',
+          body: JSON.stringify(materialForm)
+        });
+        setNotice('Study material published to employees.');
+      }
+      setMaterialForm({ id: '', title: '', sourceType: 'PDF', resourceCategory: 'PDF', trackLevel: 'BASICS_TRAINING', department: 'ALL', assignedEmails: '', url: '', description: '', isPublished: true });
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Unable to save study resource.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteMaterial = async (id) => {
+    setBusy(true);
+    try {
+      await apiRequest(`/api/coordination/admin/materials/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      setNotice('Study material removed.');
+      await loadAll();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateTask = async (e) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      await apiRequest('/api/coordination/admin/tasks', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'CREATE', ...taskForm })
+      });
+      setNotice('Task assigned and employee notified.');
+      setTaskForm({ title: '', description: '', priority: 'HIGH', deadlineAt: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10), instructions: '', assignedEmail: '', department: '' });
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Failed to assign task.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReviewTask = async (taskId, nextStatus) => {
+    const feedback = taskReviewDraft[taskId] || '';
+    setBusy(true);
+    try {
+      await apiRequest('/api/coordination/admin/tasks', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'REVIEW', taskId, status: nextStatus, adminFeedback: feedback })
+      });
+      setNotice(`Task marked as ${nextStatus}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishAnnouncement = async (e) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      await apiRequest('/api/coordination/admin/announcements', {
+        method: 'POST',
+        body: JSON.stringify(announceForm)
+      });
+      setNotice('Company announcement published & employee notifications dispatched.');
+      setAnnounceForm({ title: '', category: 'GENERAL', content: '', audienceType: 'ALL', audienceTarget: '' });
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Unable to publish announcement.');
     } finally {
       setBusy(false);
     }
   };
 
   if (loading) {
-    return <div className="p-8 text-center text-sm text-amber-200">Loading KARVAN Training Academy &amp; Classroom Host...</div>;
+    return <EnterpriseSkeleton rows={4} />;
   }
 
-  const policy = data?.policy || {};
-  const assessments = data?.assessments || [];
-  const enrollments = data?.enrollments || [];
-  const classes = data?.classes || [];
-  const sources = data?.sources || [];
-  const candidates = data?.candidates || [];
+  const classes = trainingOverview.classes || [];
+  const materials = trainingOverview.sources || [];
+  const tasks = coordOverview.tasks || [];
+  const announcements = coordOverview.announcements || [];
 
   return (
-    <div className="space-y-6 text-slate-900">
-      {/* Header + Free 10 Founding Members Banner */}
-      <div className="bg-white border border-amber-300/70 rounded-2xl p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="text-xs uppercase tracking-widest font-extrabold text-amber-700 flex items-center gap-1.5 mb-1">
-            <GraduationCap className="w-4 h-4" /> KARVAN Live Training Academy (Zoom &amp; BYJU&apos;S Style)
-          </div>
-          <h2 className="text-2xl font-extrabold text-slate-900">
-            Verify Profile, Interview, AI Skill Decision &amp; Live Video Classes
-          </h2>
-          <p className="text-xs text-slate-600 mt-1">
-            First 10 founding employees pay <strong>₹0 (100% Free)</strong>. Evaluate languages &amp; basics with AI after interview, assign Basics/Advanced track, and teach face-to-face.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-extrabold">
-            Free Founding Seats Used: {policy.freeSeatsUsed ?? 0} / {policy.freeSlotsLimit ?? 10} (₹0 Fee)
-          </div>
-          <button type="button" onClick={loadOverview} className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800">
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-        </div>
+    <div className="kav-ent-compat" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '0.85rem' }}>
+        <EnterpriseStatCard label="Zoom Live Classes" value={classes.length} hint="Founder-led live sessions" icon={Video} tone="blue" />
+        <EnterpriseStatCard label="Study Materials" value={materials.length} hint="PDFs, code repos & guides" icon={BookOpen} tone="emerald" />
+        <EnterpriseStatCard label="Assigned Tasks" value={tasks.length} hint={`${tasks.filter((t) => t.status === 'SUBMITTED').length} ready for review`} icon={ClipboardList} tone="amber" />
+        <EnterpriseStatCard label="Announcements" value={announcements.length} hint="Company & training notices" icon={Megaphone} tone="violet" />
       </div>
 
-      {error && <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">{error}</div>}
-      {notice && <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">{notice}</div>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+          {[
+            { id: 'classes', label: `Zoom Live Classes (${classes.length})`, icon: Video },
+            { id: 'materials', label: `Study Materials (${materials.length})`, icon: BookOpen },
+            { id: 'tasks', label: `Employee Tasks (${tasks.length})`, icon: ClipboardList },
+            { id: 'announcements', label: `Announcements (${announcements.length})`, icon: Megaphone }
+          ].map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`kav-ent-btn ${subTab === t.id ? 'kav-ent-btn-primary' : 'kav-ent-btn-ghost'}`}
+                style={{ fontSize: '0.78rem' }}
+              >
+                <Icon size={14} /> {t.label}
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" onClick={loadAll} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.75rem' }}>
+          <RefreshCw size={13} /> Refresh
+        </button>
+      </div>
 
-      {/* Active Full-Width Live Video Classroom when Admin Launches/Joins */}
-      {activeClassId && (
-        <LiveTrainingClassroom
-          classId={activeClassId}
-          onClose={() => setActiveClassId('')}
-          onClassEnded={() => loadOverview()}
-        />
+      {error && <EnterpriseToast type="error" message={error} onDismiss={() => setError('')} />}
+      {notice && <EnterpriseToast type="success" message={notice} onDismiss={() => setNotice('')} />}
+
+      {/* TAB 1: ZOOM LIVE CLASSES COORDINATION */}
+      {subTab === 'classes' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.3fr)', gap: '1rem', alignItems: 'start' }}>
+          <EnterpriseCard title={editingClassId ? 'Edit Training Class' : 'Schedule Zoom Training Class'} subtitle="Share Zoom or Google Meet URLs with employees (Asia/Kolkata IST).">
+            <form onSubmit={handleSaveClass} style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+              <EnterpriseField label="Class Title *">
+                <input required className="kav-ent-input" value={classForm.title} onChange={(e) => setClassForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. React Architecture & State Patterns" />
+              </EnterpriseField>
+              <EnterpriseField label="Subject / Topic *">
+                <input required className="kav-ent-input" value={classForm.subject} onChange={(e) => setClassForm((p) => ({ ...p, subject: e.target.value }))} />
+              </EnterpriseField>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+                <EnterpriseField label="Date (IST)">
+                  <input type="date" className="kav-ent-input" value={classForm.classDate} onChange={(e) => setClassForm((p) => ({ ...p, classDate: e.target.value }))} />
+                </EnterpriseField>
+                <EnterpriseField label="Start Time (IST)">
+                  <input type="time" className="kav-ent-input" value={classForm.startTime} onChange={(e) => setClassForm((p) => ({ ...p, startTime: e.target.value }))} />
+                </EnterpriseField>
+                <EnterpriseField label="Duration (min)">
+                  <input type="number" className="kav-ent-input" value={classForm.durationMinutes} onChange={(e) => setClassForm((p) => ({ ...p, durationMinutes: Number(e.target.value) }))} />
+                </EnterpriseField>
+              </div>
+              <EnterpriseField label="Zoom / Google Meet Class Link *">
+                <input required type="url" className="kav-ent-input" value={classForm.externalMeetingUrl} onChange={(e) => setClassForm((p) => ({ ...p, externalMeetingUrl: e.target.value }))} placeholder="https://zoom.us/j/..." />
+              </EnterpriseField>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                <EnterpriseField label="Department Target">
+                  <select className="kav-ent-select" value={classForm.department} onChange={(e) => setClassForm((p) => ({ ...p, department: e.target.value }))}>
+                    <option value="ALL">Select By Email / Open</option>
+                    <option value="Engineering">Engineering</option>
+                    <option value="AI & ML">AI & ML</option>
+                    <option value="Operations">Operations</option>
+                  </select>
+                </EnterpriseField>
+                <EnterpriseField label="Or Specific Emails (comma separated)">
+                  <input className="kav-ent-input" value={classForm.assignedEmails} onChange={(e) => setClassForm((p) => ({ ...p, assignedEmails: e.target.value }))} placeholder="emp1@..., emp2@..." />
+                </EnterpriseField>
+              </div>
+              <EnterpriseField label="Description & Agenda">
+                <textarea rows={2} className="kav-ent-textarea" value={classForm.description} onChange={(e) => setClassForm((p) => ({ ...p, description: e.target.value }))} />
+              </EnterpriseField>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button disabled={busy} type="submit" className="kav-ent-btn kav-ent-btn-primary">
+                  <Plus size={14} /> {editingClassId ? 'Save Class Changes' : 'Publish Zoom Class & Notify'}
+                </button>
+                {editingClassId && (
+                  <button type="button" onClick={() => setEditingClassId('')} className="kav-ent-btn kav-ent-btn-ghost">Cancel</button>
+                )}
+              </div>
+            </form>
+          </EnterpriseCard>
+
+          <EnterpriseCard title="Scheduled & Published Training Classes" subtitle="Edit Zoom links, reschedule, or cancel sessions anytime.">
+            {classes.length === 0 ? (
+              <EnterpriseEmptyState icon={Video} title="No Classes Scheduled" description="Create your first Zoom class link to invite employees." />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                {classes.map((cls) => (
+                  <div key={cls.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ color: '#fff', fontSize: '0.88rem' }}>{cls.title}</strong>
+                      <EnterpriseBadge tone={cls.status === 'CANCELLED' ? 'rose' : 'emerald'}>{cls.status}</EnterpriseBadge>
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: '#cbd5e1' }}>
+                      {cls.subject} • {cls.class_date} {cls.start_time} IST ({cls.duration_minutes} min)
+                    </div>
+                    {cls.external_meeting_url && (
+                      <div style={{ fontSize: '0.73rem', color: '#93c5fd', wordBreak: 'break-all' }}>{cls.external_meeting_url}</div>
+                    )}
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      {cls.external_meeting_url && (
+                        <a href={cls.external_meeting_url} target="_blank" rel="noreferrer" className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.72rem', textDecoration: 'none' }}>
+                          <ExternalLink size={12} /> Open Zoom Link
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingClassId(cls.id);
+                          setClassForm({
+                            title: cls.title || '',
+                            subject: cls.subject || '',
+                            description: cls.description || '',
+                            classDate: cls.class_date || '',
+                            startTime: cls.start_time || '18:00',
+                            endTime: cls.end_time || '19:00',
+                            durationMinutes: cls.duration_minutes || 60,
+                            meetingPlatform: cls.meeting_platform || 'ZOOM',
+                            externalMeetingUrl: cls.external_meeting_url || '',
+                            department: 'ALL',
+                            assignedEmails: Array.isArray(cls.assignedEmails) ? cls.assignedEmails.join(', ') : ''
+                          });
+                        }}
+                        className="kav-ent-btn kav-ent-btn-ghost"
+                        style={{ fontSize: '0.72rem' }}
+                      >
+                        Edit Link
+                      </button>
+                      {cls.status !== 'CANCELLED' && (
+                        <button type="button" onClick={() => handleCancelClass(cls.id)} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.72rem' }}>
+                          Cancel Class
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </EnterpriseCard>
+        </div>
       )}
 
-      {/* Step 1 & 2: Employee Profile Verify + Live Interview -> AI Skills, Languages & Basics Decision */}
-      <div className="bg-white border border-amber-200 rounded-2xl p-6 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <Brain className="w-4 h-4 text-amber-600" /> Step 1–2: Profile &amp; Interview Check -&gt; AI Skill &amp; Language Assessment
-          </h3>
-          <span className="text-xs font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
-            {assessments.length} Assessed • {enrollments.length} Enrolled
-          </span>
-        </div>
-
-        <form onSubmit={handleRunAiAssessment} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          <label className="text-xs space-y-1">
-            <span className="font-bold text-slate-700">Select Employee / Candidate</span>
-            <select
-              value={evalTarget.employeeEmail}
-              onChange={(e) => {
-                const picked = candidates.find((c) => c.email === e.target.value);
-                setEvalTarget((p) => ({
-                  ...p,
-                  employeeEmail: e.target.value,
-                  employeeName: picked?.name || '',
-                  skillsText: picked?.skills?.length ? picked.skills.join(', ') : p.skillsText
-                }));
-              }}
-              className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-slate-900 text-xs font-semibold"
-            >
-              <option value="">-- Choose or enter email below --</option>
-              {candidates.map((c) => (
-                <option key={c.email} value={c.email}>{c.name} ({c.email}) — {c.source}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="text-xs space-y-1">
-            <span className="font-bold text-slate-700">Employee Email *</span>
-            <input
-              required
-              type="email"
-              value={evalTarget.employeeEmail}
-              onChange={(e) => setEvalTarget((p) => ({ ...p, employeeEmail: e.target.value }))}
-              placeholder="employee@example.com"
-              className="w-full px-3 py-2 rounded-xl border border-amber-300 text-slate-900 text-xs"
-            />
-          </label>
-
-          <label className="text-xs space-y-1">
-            <span className="font-bold text-slate-700">Verified Skills &amp; Languages</span>
-            <input
-              value={evalTarget.skillsText}
-              onChange={(e) => setEvalTarget((p) => ({ ...p, skillsText: e.target.value }))}
-              placeholder="JavaScript, React, Python, SQL, AI..."
-              className="w-full px-3 py-2 rounded-xl border border-amber-300 text-slate-900 text-xs"
-            />
-          </label>
-
-          <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-800 md:col-span-2">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={evalTarget.profileVerified} onChange={(e) => setEvalTarget((p) => ({ ...p, profileVerified: e.target.checked }))} />
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Profile Verified
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={evalTarget.interviewCompleted} onChange={(e) => setEvalTarget((p) => ({ ...p, interviewCompleted: e.target.checked }))} />
-              <Video className="w-3.5 h-3.5 text-blue-600" /> Website Live Interview Completed
-            </label>
-            <label className="inline-flex items-center gap-1.5">
-              <span>Manual Basics Override (0-100):</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                placeholder="Auto"
-                value={evalTarget.basicsScore}
-                onChange={(e) => setEvalTarget((p) => ({ ...p, basicsScore: e.target.value }))}
-                className="w-16 px-2 py-1 rounded border border-amber-300 text-xs"
-              />
-            </label>
-          </div>
-
-          <button type="submit" disabled={busy || !evalTarget.employeeEmail} className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Analyze Skills &amp; Languages with AI
-          </button>
-        </form>
-
-        {/* Latest or Existing AI Assessment Decisions Table */}
-        {(latestAssessment || assessments.length > 0) && (
-          <div className="space-y-3 pt-2 border-t border-amber-100">
-            {assessments.map((a) => (
-              <div key={a.id} className="p-4 rounded-xl bg-amber-50/40 border border-amber-200 space-y-2.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <strong className="text-sm text-slate-900">{a.employee_name}</strong>{' '}
-                    <span className="text-slate-500">({a.employee_email})</span>
-                    <div className="text-[11px] text-slate-600 mt-0.5">
-                      Profile: <strong>{a.profileVerified ? 'Verified' : 'Pending'}</strong> • Interview: <strong>{a.interviewCompleted ? 'Completed' : 'Pending'}</strong> • Basics: <strong>{a.basics_score}/100</strong> • Readiness: <strong>{a.overall_readiness_score}/100</strong>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="px-2.5 py-1 rounded-full bg-slate-900 text-amber-300 font-bold text-[11px]">
-                      AI Rec: {a.ai_recommended_track}
-                    </span>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[11px]">
-                      Decision: {a.admin_decision}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Language Scores */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                  {Object.entries(a.languageScores || {}).map(([lang, score]) => (
-                    <div key={lang} className="p-2 rounded-lg bg-white border border-amber-200/70">
-                      <div className="text-[10px] font-bold text-slate-500 truncate">{lang}</div>
-                      <div className="text-xs font-extrabold text-slate-900">{score}%</div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200">
-                  <strong>AI Evaluation:</strong> {a.ai_summary}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={busy} onClick={() => handleDecision(a.employee_email, 'APPROVED_BASICS_TRAINING')} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
-                    Approve Basics Training (Free Seat #1–10)
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => handleDecision(a.employee_email, 'APPROVED_INTERMEDIATE_TRAINING')} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold">
-                    Approve Intermediate Track
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => handleDecision(a.employee_email, 'APPROVED_ADVANCED_TRAINING')} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold">
-                    Approve Advanced Track
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => handleDecision(a.employee_email, 'REJECTED')} className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold">
-                    Hold / Reject
-                  </button>
-                </div>
+      {/* TAB 2: STUDY MATERIALS */}
+      {subTab === 'materials' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.3fr)', gap: '1rem', alignItems: 'start' }}>
+          <EnterpriseCard title="Publish Study Materials & Links" subtitle="Share PDFs, external learning resources, code repositories, and syllabus notes.">
+            <form onSubmit={handleSaveMaterial} style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+              <EnterpriseField label="Resource Title *">
+                <input required className="kav-ent-input" value={materialForm.title} onChange={(e) => setMaterialForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Week 1 SQL & API Architecture Guide" />
+              </EnterpriseField>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                <EnterpriseField label="Category">
+                  <select className="kav-ent-select" value={materialForm.sourceType} onChange={(e) => setMaterialForm((p) => ({ ...p, sourceType: e.target.value, resourceCategory: e.target.value }))}>
+                    <option value="PDF">PDF Document</option>
+                    <option value="REPO">GitHub / Programming Resource</option>
+                    <option value="LINK">External Learning Link</option>
+                    <option value="SYLLABUS">Syllabus / Notes</option>
+                  </select>
+                </EnterpriseField>
+                <EnterpriseField label="Department Scope">
+                  <select className="kav-ent-select" value={materialForm.department} onChange={(e) => setMaterialForm((p) => ({ ...p, department: e.target.value }))}>
+                    <option value="ALL">All Employees</option>
+                    <option value="Engineering">Engineering</option>
+                    <option value="AI & ML">AI & ML</option>
+                    <option value="Operations">Operations</option>
+                  </select>
+                </EnterpriseField>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Step 3: Live Zoom / BYJU'S Classroom Scheduler & Study Source Publisher */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Live Video Classes */}
-        <div className="bg-white border border-amber-200 rounded-2xl p-6 shadow-sm space-y-4">
-          <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <Video className="w-4 h-4 text-amber-600" /> Step 3: Schedule &amp; Start Live Video Classes (Zoom Style)
-          </h3>
-
-          <form onSubmit={handleCreateClass} className="space-y-2.5 text-xs">
-            <input required value={classForm.title} onChange={(e) => setClassForm((p) => ({ ...p, title: e.target.value }))} placeholder="Class Title (e.g. Web & JavaScript Basics — Day 1)" className="w-full px-3 py-2 rounded-xl border border-amber-300" />
-            <div className="grid grid-cols-2 gap-2">
-              <select value={classForm.trackLevel} onChange={(e) => setClassForm((p) => ({ ...p, trackLevel: e.target.value }))} className="px-3 py-2 rounded-xl border border-amber-300 bg-white">
-                <option value="BASICS_TRAINING">Basics Training</option>
-                <option value="INTERMEDIATE_TRAINING">Intermediate Training</option>
-                <option value="ADVANCED_PROJECT_TRAINING">Advanced Training</option>
-                <option value="ALL">All Trainees</option>
-              </select>
-              <input value={classForm.languageFocus} onChange={(e) => setClassForm((p) => ({ ...p, languageFocus: e.target.value }))} placeholder="Language Focus" className="px-3 py-2 rounded-xl border border-amber-300" />
-            </div>
-            <textarea rows={2} value={classForm.whiteboardNotes} onChange={(e) => setClassForm((p) => ({ ...p, whiteboardNotes: e.target.value }))} placeholder="Opening live lesson whiteboard notes..." className="w-full px-3 py-2 rounded-xl border border-amber-300" />
-            <label className="inline-flex items-center gap-1.5 font-semibold">
-              <input type="checkbox" checked={classForm.startImmediately} onChange={(e) => setClassForm((p) => ({ ...p, startImmediately: e.target.checked }))} />
-              Go Live Immediately &amp; Open Classroom
-            </label>
-            <div>
-              <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-amber-700 text-white font-bold inline-flex items-center gap-1.5">
-                <Play className="w-3.5 h-3.5 text-amber-300" /> Create &amp; Launch Class
+              <EnterpriseField label="Resource URL / Link *">
+                <input required className="kav-ent-input" value={materialForm.url} onChange={(e) => setMaterialForm((p) => ({ ...p, url: e.target.value }))} placeholder="https://drive.google.com/... or https://github.com/..." />
+              </EnterpriseField>
+              <EnterpriseField label="Specific Employee Emails (optional)">
+                <input className="kav-ent-input" value={materialForm.assignedEmails} onChange={(e) => setMaterialForm((p) => ({ ...p, assignedEmails: e.target.value }))} placeholder="Leave empty for all employees in selected department" />
+              </EnterpriseField>
+              <EnterpriseField label="Notes / Instructions">
+                <textarea rows={2} className="kav-ent-textarea" value={materialForm.description} onChange={(e) => setMaterialForm((p) => ({ ...p, description: e.target.value }))} />
+              </EnterpriseField>
+              <button disabled={busy} type="submit" className="kav-ent-btn kav-ent-btn-primary">
+                <Plus size={14} /> {materialForm.id ? 'Update Study Material' : 'Publish Study Material'}
               </button>
-            </div>
-          </form>
+            </form>
+          </EnterpriseCard>
 
-          <div className="space-y-2 pt-2 border-t border-amber-100 max-h-64 overflow-y-auto">
-            {classes.map((c) => (
-              <div key={c.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
-                <div>
-                  <div className="font-bold text-slate-900">{c.title}</div>
-                  <div className="text-[11px] text-slate-500">{c.track_level} • Room: <span className="font-mono">{c.room_code}</span> • {c.status}</div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {c.status !== 'ENDED' && (
-                    <button type="button" onClick={() => setActiveClassId(c.id)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">
-                      Join Host
+          <EnterpriseCard title="Published Training Resources" subtitle="Accessible to assigned employees in My Training.">
+            {materials.length === 0 ? (
+              <EnterpriseEmptyState icon={BookOpen} title="No Study Materials Yet" description="Add PDFs, GitHub repos, or external guides using the form." />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                {materials.map((m) => (
+                  <div key={m.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem' }}>
+                    <div>
+                      <div style={{ fontWeight: 700, color: '#fff', fontSize: '0.84rem' }}>{m.title}</div>
+                      <div style={{ fontSize: '0.73rem', color: '#94a3b8' }}>{m.source_type} • {m.url}</div>
+                    </div>
+                    <button type="button" onClick={() => handleDeleteMaterial(m.id)} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.72rem', padding: '0.35rem 0.6rem' }}>
+                      <Trash2 size={13} />
                     </button>
-                  )}
-                  {c.status === 'SCHEDULED' && (
-                    <button
-                      type="button"
-                      onClick={() => apiRequest(`/api/admin/training/classes/${c.id}`, { method: 'PUT', body: JSON.stringify({ status: 'LIVE' }) }).then(loadOverview)}
-                      className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white font-bold"
-                    >
-                      Go Live
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Publish Study Sources & Materials */}
-        <div className="bg-white border border-amber-200 rounded-2xl p-6 shadow-sm space-y-4">
-          <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-amber-600" /> Step 4: Send Study Sources &amp; Syllabus to Employees
-          </h3>
-
-          <form onSubmit={handleCreateSource} className="space-y-2.5 text-xs">
-            <input required value={sourceForm.title} onChange={(e) => setSourceForm((p) => ({ ...p, title: e.target.value }))} placeholder="Resource Title (e.g. HTML/JS Basics Notes + Practice Lab)" className="w-full px-3 py-2 rounded-xl border border-amber-300" />
-            <div className="grid grid-cols-3 gap-2">
-              <select value={sourceForm.trackLevel} onChange={(e) => setSourceForm((p) => ({ ...p, trackLevel: e.target.value }))} className="px-2.5 py-2 rounded-xl border border-amber-300 bg-white">
-                <option value="BASICS_TRAINING">Basics</option>
-                <option value="INTERMEDIATE_TRAINING">Intermediate</option>
-                <option value="ADVANCED_PROJECT_TRAINING">Advanced</option>
-                <option value="ALL">All Tracks</option>
-              </select>
-              <select value={sourceForm.category} onChange={(e) => setSourceForm((p) => ({ ...p, category: e.target.value }))} className="px-2.5 py-2 rounded-xl border border-amber-300 bg-white">
-                <option value="Study Guide">Study Guide</option>
-                <option value="Video Lesson">Video Lesson</option>
-                <option value="GitHub Repo">GitHub Repo</option>
-                <option value="Practice Task">Practice Task</option>
-              </select>
-              <input value={sourceForm.languageTag} onChange={(e) => setSourceForm((p) => ({ ...p, languageTag: e.target.value }))} placeholder="Language" className="px-2.5 py-2 rounded-xl border border-amber-300" />
-            </div>
-            <input value={sourceForm.resourceUrl} onChange={(e) => setSourceForm((p) => ({ ...p, resourceUrl: e.target.value }))} placeholder="Source URL (Video / GitHub / Docs link - optional)" className="w-full px-3 py-2 rounded-xl border border-amber-300" />
-            <textarea rows={2} value={sourceForm.contentMarkdown} onChange={(e) => setSourceForm((p) => ({ ...p, contentMarkdown: e.target.value }))} placeholder="Study notes, code instructions, or assignment prompt..." className="w-full px-3 py-2 rounded-xl border border-amber-300" />
-            <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold inline-flex items-center gap-1.5">
-              <Plus className="w-3.5 h-3.5" /> Publish Study Source
-            </button>
-          </form>
-
-          <div className="space-y-2 pt-2 border-t border-amber-100 max-h-64 overflow-y-auto">
-            {sources.map((s) => (
-              <div key={s.id} className="p-3 rounded-xl bg-amber-50/35 border border-amber-200 flex items-center justify-between gap-2 text-xs">
-                <div>
-                  <div className="font-bold text-slate-900">{s.title}</div>
-                  <div className="text-[11px] text-slate-600">{s.track_level} • {s.category} • {s.language_tag}</div>
-                  {s.resource_url && (
-                    <a href={s.resource_url} target="_blank" rel="noopener noreferrer" className="text-blue-700 font-semibold inline-flex items-center gap-1 mt-0.5">
-                      Open Link <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => apiRequest(`/api/admin/training/sources/${s.id}`, { method: 'DELETE' }).then(loadOverview)}
-                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
-                  title="Remove source"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Founding 10 Free Seat Ledger & Post-10 Fee Policy */}
-      <form onSubmit={handleSavePolicy} className="bg-white border border-amber-200 rounded-2xl p-6 shadow-sm space-y-3">
-        <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-          <Award className="w-4 h-4 text-emerald-600" /> First 10 Free Members Policy &amp; Future Batch Fee Control
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-          <label className="space-y-1">
-            <span className="font-bold text-slate-700">Free Founding Seats (Min 10)</span>
-            <input type="number" min={10} value={feeForm.freeSlotsLimit} onChange={(e) => setFeeForm((p) => ({ ...p, freeSlotsLimit: Number(e.target.value) }))} className="w-full px-3 py-2 rounded-xl border border-amber-300" />
-          </label>
-          <label className="space-y-1">
-            <span className="font-bold text-slate-700">Post-10 Batch Fee (INR ₹)</span>
-            <input type="number" min={0} value={feeForm.postLimitFeeInr} onChange={(e) => setFeeForm((p) => ({ ...p, postLimitFeeInr: Number(e.target.value) }))} className="w-full px-3 py-2 rounded-xl border border-amber-300" />
-          </label>
-          <label className="flex items-center gap-2 font-bold text-slate-800 pt-5">
-            <input type="checkbox" checked={feeForm.feeCollectionEnabled} onChange={(e) => setFeeForm((p) => ({ ...p, feeCollectionEnabled: e.target.checked }))} />
-            Activate Fee After 10 Members
-          </label>
-          <div className="pt-4">
-            <button type="submit" disabled={busy} className="w-full px-4 py-2 rounded-xl bg-slate-900 text-white font-bold">
-              Save Fee Policy
-            </button>
-          </div>
-        </div>
-
-        {enrollments.length > 0 && (
-          <div className="pt-3 border-t border-amber-100">
-            <div className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5" /> Enrolled Trainees ({enrollments.length})
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
-              {enrollments.map((en) => (
-                <div key={en.id} className="p-2.5 rounded-xl bg-emerald-50/40 border border-emerald-200 flex items-center justify-between">
-                  <div>
-                    <div className="font-bold text-slate-900">Seat #{en.seat_number} • {en.employee_name}</div>
-                    <div className="text-[11px] text-slate-600">{en.assigned_track}</div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
-                    {en.fee_amount_inr === 0 ? '₹0 FREE' : `₹${en.fee_amount_inr}`}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </form>
+                ))}
+              </div>
+            )}
+          </EnterpriseCard>
+        </div>
+      )}
+
+      {/* TAB 3: EMPLOYEE TASK MANAGEMENT */}
+      {subTab === 'tasks' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.3fr)', gap: '1rem', alignItems: 'start' }}>
+          <EnterpriseCard title="Assign Work / Training Task" subtitle="Create tasks with deadlines and instructions for individual employees or departments.">
+            <form onSubmit={handleCreateTask} style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+              <EnterpriseField label="Task Title *">
+                <input required className="kav-ent-input" value={taskForm.title} onChange={(e) => setTaskForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Build REST API Integration Module" />
+              </EnterpriseField>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                <EnterpriseField label="Priority">
+                  <select className="kav-ent-select" value={taskForm.priority} onChange={(e) => setTaskForm((p) => ({ ...p, priority: e.target.value }))}>
+                    <option value="LOW">LOW</option>
+                    <option value="MEDIUM">MEDIUM</option>
+                    <option value="HIGH">HIGH</option>
+                    <option value="URGENT">URGENT</option>
+                  </select>
+                </EnterpriseField>
+                <EnterpriseField label="Deadline">
+                  <input type="date" className="kav-ent-input" value={taskForm.deadlineAt} onChange={(e) => setTaskForm((p) => ({ ...p, deadlineAt: e.target.value }))} />
+                </EnterpriseField>
+              </div>
+              <EnterpriseField label="Assign to Specific Employee">
+                <select className="kav-ent-select" value={taskForm.assignedEmail} onChange={(e) => setTaskForm((p) => ({ ...p, assignedEmail: e.target.value }))}>
+                  <option value="">-- Choose Employee (or set Department below) --</option>
+                  {employees.map((e) => <option key={e.email} value={e.email}>{e.name} ({e.employeeId}) — {e.department}</option>)}
+                </select>
+              </EnterpriseField>
+              <EnterpriseField label="Or Assign Entire Department">
+                <input className="kav-ent-input" value={taskForm.department} onChange={(e) => setTaskForm((p) => ({ ...p, department: e.target.value }))} placeholder="e.g. Engineering (optional if employee chosen)" />
+              </EnterpriseField>
+              <EnterpriseField label="Task Description & Instructions">
+                <textarea rows={3} className="kav-ent-textarea" value={taskForm.description} onChange={(e) => setTaskForm((p) => ({ ...p, description: e.target.value }))} />
+              </EnterpriseField>
+              <button disabled={busy} type="submit" className="kav-ent-btn kav-ent-btn-primary">
+                <Plus size={14} /> Assign Task & Notify Employee
+              </button>
+            </form>
+          </EnterpriseCard>
+
+          <EnterpriseCard title="Task Submissions & Review Queue" subtitle="Review project deliverables and approve completion or request revisions.">
+            {tasks.length === 0 ? (
+              <EnterpriseEmptyState icon={ClipboardList} title="No Tasks Assigned" description="Tasks created on the left appear here with live submission status." />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                {tasks.map((t) => (
+                  <div key={t.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ color: '#fff', fontSize: '0.85rem' }}>{t.title}</strong>
+                      <EnterpriseBadge tone={t.status === 'COMPLETED' ? 'emerald' : t.status === 'SUBMITTED' ? 'blue' : 'amber'}>{t.status}</EnterpriseBadge>
+                    </div>
+                    <div style={{ fontSize: '0.73rem', color: '#94a3b8' }}>
+                      Assigned: {t.assigned_email || t.department || 'All'} • Due: {t.deadline_at || 'N/A'} • Priority: {t.priority}
+                    </div>
+                    {t.submission_url && (
+                      <a href={t.submission_url} target="_blank" rel="noreferrer" style={{ fontSize: '0.75rem', color: '#6ee7b7' }}>
+                        Submitted Link: {t.submission_url}
+                      </a>
+                    )}
+                    {t.deliverable_note && <div style={{ fontSize: '0.73rem', color: '#cbd5e1' }}>Note: {t.deliverable_note}</div>}
+                    <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                      <input
+                        className="kav-ent-input"
+                        placeholder="Admin review feedback..."
+                        value={taskReviewDraft[t.id] ?? t.admin_feedback ?? ''}
+                        onChange={(e) => setTaskReviewDraft((p) => ({ ...p, [t.id]: e.target.value }))}
+                      />
+                      <button disabled={busy} type="button" onClick={() => handleReviewTask(t.id, 'COMPLETED')} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
+                        <CheckCircle2 size={12} /> Complete
+                      </button>
+                      <button disabled={busy} type="button" onClick={() => handleReviewTask(t.id, 'REVISIONS_REQUIRED')} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
+                        Revisions
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </EnterpriseCard>
+        </div>
+      )}
+
+      {/* TAB 4: COMPANY ANNOUNCEMENTS */}
+      {subTab === 'announcements' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.3fr)', gap: '1rem', alignItems: 'start' }}>
+          <EnterpriseCard title="Publish Company Announcement" subtitle="Target all employees, a specific department, or selected employee emails.">
+            <form onSubmit={handlePublishAnnouncement} style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+              <EnterpriseField label="Announcement Title *">
+                <input required className="kav-ent-input" value={announceForm.title} onChange={(e) => setAnnounceForm((p) => ({ ...p, title: e.target.value }))} />
+              </EnterpriseField>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                <EnterpriseField label="Category">
+                  <select className="kav-ent-select" value={announceForm.category} onChange={(e) => setAnnounceForm((p) => ({ ...p, category: e.target.value }))}>
+                    <option value="GENERAL">General Notice</option>
+                    <option value="TRAINING">Training Update</option>
+                    <option value="PROJECT">Project Announcement</option>
+                    <option value="URGENT">Important Notice</option>
+                  </select>
+                </EnterpriseField>
+                <EnterpriseField label="Target Audience">
+                  <select className="kav-ent-select" value={announceForm.audienceType} onChange={(e) => setAnnounceForm((p) => ({ ...p, audienceType: e.target.value }))}>
+                    <option value="ALL">All Employees</option>
+                    <option value="DEPARTMENT">Specific Department</option>
+                    <option value="SELECTED">Selected Emails</option>
+                  </select>
+                </EnterpriseField>
+              </div>
+              {announceForm.audienceType !== 'ALL' && (
+                <EnterpriseField label={announceForm.audienceType === 'DEPARTMENT' ? 'Department Name' : 'Comma-separated Employee Emails'}>
+                  <input className="kav-ent-input" value={announceForm.audienceTarget} onChange={(e) => setAnnounceForm((p) => ({ ...p, audienceTarget: e.target.value }))} />
+                </EnterpriseField>
+              )}
+              <EnterpriseField label="Announcement Message *">
+                <textarea required rows={3} className="kav-ent-textarea" value={announceForm.content} onChange={(e) => setAnnounceForm((p) => ({ ...p, content: e.target.value }))} />
+              </EnterpriseField>
+              <button disabled={busy} type="submit" className="kav-ent-btn kav-ent-btn-primary">
+                <Megaphone size={14} /> Publish Notice & Alert Employees
+              </button>
+            </form>
+          </EnterpriseCard>
+
+          <EnterpriseCard title="Published Announcements Archive" subtitle="Delivered to targeted employees inside Notifications.">
+            {announcements.length === 0 ? (
+              <EnterpriseEmptyState icon={Megaphone} title="No Announcements Yet" description="Company-wide notices published here notify employees immediately." />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                {announcements.map((a) => (
+                  <div key={a.id} className="kav-ent-card-soft" style={{ fontSize: '0.8rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ color: '#fff' }}>{a.title}</strong>
+                      <EnterpriseBadge tone="blue">{a.category} • {a.audience_type}</EnterpriseBadge>
+                    </div>
+                    <div style={{ color: '#cbd5e1', marginTop: '0.35rem', whiteSpace: 'pre-line' }}>{a.content}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </EnterpriseCard>
+        </div>
+      )}
     </div>
   );
 }

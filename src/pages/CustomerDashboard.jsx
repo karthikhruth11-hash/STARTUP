@@ -45,6 +45,7 @@ import CandidatePortalPage from './CandidatePortalPage';
 import WorkspaceShell from '../components/workspace/WorkspaceShell';
 import { getCustomerNavigationGroups } from '../config/workspaceNavigation';
 import { LuxuryScoreGauge, LuxuryBarChart } from '../components/charts/PremiumCharts';
+import { EnterpriseBadge, EnterpriseCard, EnterpriseField, EnterpriseToast } from '../components/ui/EnterpriseUi';
 
 export default function CustomerDashboard() {
   const { 
@@ -210,48 +211,64 @@ export default function CustomerDashboard() {
   return (
     <div style={{ paddingTop: '1.5rem', paddingBottom: '5rem', color: 'var(--text-main)', width: '100%' }}>
       <div style={{ width: '100%', maxWidth: '100%', padding: '0 clamp(0.75rem, 1.8vw, 1.75rem)', boxSizing: 'border-box' }}>
-        {/* Welcome Header */}
-        <div style={{
-          backgroundColor: '#0c111e',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
-          borderRadius: 'var(--radius-xl)',
-          padding: '2.5rem',
-          marginBottom: '2rem',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '1.5rem',
-          backgroundImage: 'radial-gradient(circle at top right, rgba(99, 102, 241, 0.12), transparent 60%)'
-        }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.4rem' }}>
-              <span className="badge badge-primary">Client Portal</span>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>ID: {currentUser.id}</span>
+        {/* Welcome Hero Header */}
+        <div className="kav-ent-hero" style={{ marginBottom: '1.35rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1.35rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1.15rem', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative' }}>
+              <div style={{
+                width: '62px',
+                height: '62px',
+                borderRadius: '18px',
+                background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(37, 99, 235, 0.35))',
+                border: '1.5px solid rgba(56, 189, 248, 0.5)',
+                boxShadow: '0 10px 26px -8px rgba(37, 99, 235, 0.5)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#f8fafc',
+                fontSize: '1.25rem',
+                fontWeight: 800
+              }}>
+                {(currentUser.name || 'C').slice(0, 2).toUpperCase()}
+              </div>
+              <span
+                title="Verified Client Account"
+                style={{
+                  position: 'absolute',
+                  bottom: '-2px',
+                  right: '-2px',
+                  width: '14px',
+                  height: '14px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#10b981',
+                  border: '2px solid #09101f'
+                }}
+              />
             </div>
-            <h1 style={{ fontSize: 'clamp(1.8rem, 3.5vw, 2.5rem)', color: '#fff', fontWeight: 800 }}>
-              Welcome back, {currentUser.name}
-            </h1>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem' }}>
-              Track real-time engineering milestones, review your design deliverables, and communicate directly with {brandConfig.brandName}.
-            </p>
+
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.28rem' }}>
+                <EnterpriseBadge tone="amber">EXECUTIVE CLIENT PORTAL</EnterpriseBadge>
+                <span style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: '#93c5fd', fontWeight: 700, padding: '0.16rem 0.52rem', borderRadius: '8px', backgroundColor: 'rgba(59, 130, 246, 0.12)', border: '1px solid rgba(59, 130, 246, 0.28)' }}>
+                  ID: {currentUser.id}
+                </span>
+                {currentUser.company && <EnterpriseBadge tone="neutral">{currentUser.company}</EnterpriseBadge>}
+              </div>
+              <h1 style={{ fontSize: 'clamp(1.45rem, 2.8vw, 2.1rem)', color: '#ffffff', fontWeight: 800, margin: '0.12rem 0', letterSpacing: '-0.02em' }}>
+                Welcome back, {currentUser.name}
+              </h1>
+              <p style={{ color: '#94a3b8', fontSize: '0.88rem', margin: 0, maxWidth: '640px', lineHeight: 1.5 }}>
+                Track live engineering milestones, inspect staging previews &amp; invoices, and collaborate directly with {brandConfig.brandName}.
+              </p>
+            </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
             <button
               onClick={handleRequestPhoneCall}
               disabled={callingPhoneState}
-              className="btn btn-outline btn-sm"
-              style={{
-                borderColor: '#38bdf8',
-                color: '#38bdf8',
-                backgroundColor: 'rgba(56, 189, 248, 0.08)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                fontSize: '0.82rem',
-                fontWeight: 700
-              }}
+              className="kav-ent-btn kav-ent-btn-cyan"
+              style={{ fontSize: '0.79rem' }}
               title={`Direct phone call to your registered mobile SIM card (${currentUser.phone})`}
             >
               <Phone size={14} />
@@ -260,17 +277,15 @@ export default function CustomerDashboard() {
 
             <button
               onClick={() => navigateTo('explore')}
-              className="btn btn-secondary btn-sm"
+              className="kav-ent-btn kav-ent-btn-primary"
+              style={{ fontSize: '0.79rem' }}
             >
-              Browse More Designs
+              <Sparkles size={14} /> Browse Designs
             </button>
             <button
               onClick={logout}
-              style={{
-                color: 'var(--text-dim)',
-                fontSize: '0.85rem',
-                padding: '0.5rem 0.8rem'
-              }}
+              className="kav-ent-btn kav-ent-btn-ghost"
+              style={{ fontSize: '0.79rem' }}
             >
               Log Out
             </button>
@@ -337,6 +352,36 @@ export default function CustomerDashboard() {
           groups={getCustomerNavigationGroups({ ordersCount: displayOrders.length, savedCount: savedTemplates.length })}
           activeId={activeTab}
           onSelect={setActiveTab}
+          quickSummary={
+            <div className="kav-ent-kpi-strip">
+              <div className="kav-ent-kpi-pill">
+                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Active Projects</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{displayOrders.length} Builds</div>
+                <div style={{ fontSize: '0.72rem', color: '#38bdf8', marginTop: '0.15rem' }}>Isolated to your verified email</div>
+              </div>
+              <div className="kav-ent-kpi-pill">
+                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Contracted Value</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>
+                  ₹{displayOrders.reduce((acc, o) => acc + Number(o.totalAmountInr || Math.round(Number(o.totalAmount || 0) * 85)), 0).toLocaleString('en-IN')}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>Full source ownership</div>
+              </div>
+              <div className="kav-ent-kpi-pill">
+                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Payment Status</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>
+                  {displayOrders.filter((o) => o.paymentStatus === 'verified').length} Verified
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#fbbf24', marginTop: '0.15rem' }}>
+                  {displayOrders.filter((o) => o.paymentStatus !== 'verified').length} pending confirmation
+                </div>
+              </div>
+              <div className="kav-ent-kpi-pill">
+                <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Saved Designs</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{savedTemplates.length} Bookmarked</div>
+                <div style={{ fontSize: '0.72rem', color: '#a78bfa', marginTop: '0.15rem' }}>Ready to commission anytime</div>
+              </div>
+            </div>
+          }
         >
 
         {/* TAB 0A: ENTRY CONSULTANCY (₹1 / ₹100) & SUPPORT (MODULE 1 & 2) */}
@@ -724,33 +769,24 @@ export default function CustomerDashboard() {
 
         {/* TAB 3: DIRECT DEVELOPER MESSAGING */}
         {activeTab === 'messages' && (
-          <div style={{
-            backgroundColor: '#0c111e',
-            border: '1px solid rgba(255, 255, 255, 0.1)',
-            borderRadius: 'var(--radius-xl)',
-            padding: '2rem',
-            maxWidth: '750px',
-            margin: '0 auto'
-          }}>
-            <h3 style={{ fontSize: '1.25rem', color: '#fff', marginBottom: '0.5rem' }}>
-              Direct Technical Architect Dispatch
-            </h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: '1.5rem' }}>
-              Send questions or revision requests directly to Karthik and the development team.
-            </p>
-
+          <EnterpriseCard
+            title="Direct Technical Architect Dispatch"
+            subtitle="Send questions or revision requests directly to Karthik C. and the engineering team."
+            badge={<EnterpriseBadge tone="cyan">Direct Architect Channel</EnterpriseBadge>}
+            className="mx-auto"
+          >
             {/* Message Thread */}
             <div style={{
-              height: '320px',
+              height: '340px',
               overflowY: 'auto',
-              backgroundColor: 'rgba(0, 0, 0, 0.3)',
-              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'rgba(5, 10, 20, 0.72)',
+              borderRadius: '14px',
               padding: '1.25rem',
               display: 'flex',
               flexDirection: 'column',
               gap: '0.85rem',
-              marginBottom: '1.25rem',
-              border: '1px solid rgba(255, 255, 255, 0.05)'
+              marginBottom: '1.15rem',
+              border: '1px solid rgba(56, 189, 248, 0.16)'
             }}>
               {chatMessages.map((msg, i) => {
                 const isClient = msg.sender === 'client';
@@ -760,16 +796,17 @@ export default function CustomerDashboard() {
                     style={{
                       alignSelf: isClient ? 'flex-end' : 'flex-start',
                       maxWidth: '80%',
-                      backgroundColor: isClient ? 'var(--primary)' : '#1e293b',
+                      background: isClient ? 'linear-gradient(135deg, #2563eb, #1d4ed8)' : 'rgba(15, 23, 42, 0.95)',
+                      border: isClient ? '1px solid rgba(96, 165, 250, 0.45)' : '1px solid rgba(148, 163, 184, 0.2)',
                       color: '#fff',
-                      padding: '0.75rem 1rem',
+                      padding: '0.8rem 1.05rem',
                       borderRadius: isClient ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
                       fontSize: '0.88rem',
                       lineHeight: 1.5
                     }}
                   >
                     <div>{msg.text}</div>
-                    <div style={{ fontSize: '0.68rem', color: isClient ? 'rgba(255,255,255,0.7)' : 'var(--text-dim)', textAlign: 'right', marginTop: '0.3rem' }}>
+                    <div style={{ fontSize: '0.68rem', color: isClient ? 'rgba(255,255,255,0.72)' : '#94a3b8', textAlign: 'right', marginTop: '0.3rem' }}>
                       {msg.time}
                     </div>
                   </div>
@@ -784,92 +821,76 @@ export default function CustomerDashboard() {
                 value={newMessage}
                 onChange={(e) => setNewMessage(e.target.value)}
                 placeholder="Type your message or revision note..."
-                className="form-control"
+                className="kav-ent-input"
               />
-              <button type="submit" className="btn btn-primary" style={{ padding: '0.75rem 1.25rem' }}>
-                <Send size={16} /> Send
+              <button type="submit" className="kav-ent-btn kav-ent-btn-primary" style={{ whiteSpace: 'nowrap' }}>
+                <Send size={15} /> Send Dispatch
               </button>
             </form>
-          </div>
+          </EnterpriseCard>
         )}
 
         {/* TAB 4: NORMAL USER SELF-SERVICE PROFILE */}
         {activeTab === 'profile' && (
-          <div style={{
-            backgroundColor: '#0c111e',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            borderRadius: 'var(--radius-xl)',
-            padding: '2rem',
-            maxWidth: '640px'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <div>
-                <h3 style={{ fontSize: '1.25rem', color: '#fff', margin: 0 }}>Account Profile</h3>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                  Manage your permitted account details. Role: <strong>{currentUser.role || 'USER'}</strong>
-                </p>
-              </div>
-              <span className="badge badge-success" style={{ fontSize: '0.72rem' }}>
+          <EnterpriseCard
+            title="Verified Client Profile"
+            subtitle={`Manage your permitted account details. Role: ${currentUser.role || 'USER'}`}
+            badge={
+              <EnterpriseBadge tone={currentUser.isVerified !== false ? 'emerald' : 'amber'}>
                 {currentUser.isVerified !== false ? '✓ Verified Email' : 'Unverified'}
-              </span>
-            </div>
-
+              </EnterpriseBadge>
+            }
+          >
             {profileNotice && (
-              <div style={{
-                padding: '0.75rem 1rem',
-                borderRadius: '8px',
-                marginBottom: '1rem',
-                fontSize: '0.84rem',
-                backgroundColor: profileNotice.startsWith('✓') ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                color: profileNotice.startsWith('✓') ? '#6ee7b7' : '#fca5a5',
-                border: profileNotice.startsWith('✓') ? '1px solid #10b981' : '1px solid #ef4444'
-              }}>
-                {profileNotice}
+              <div style={{ marginBottom: '1rem' }}>
+                <EnterpriseToast
+                  type={profileNotice.startsWith('✓') ? 'success' : 'error'}
+                  message={profileNotice}
+                  onDismiss={() => setProfileNotice('')}
+                />
               </div>
             )}
 
-            <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div>
-                <label className="form-label" style={{ fontSize: '0.8rem' }}>Verified Email Address</label>
-                <input type="email" value={currentUser.email || ''} disabled className="form-control" style={{ opacity: 0.7 }} />
-              </div>
+            <form onSubmit={handleSaveProfile} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', maxWidth: '720px' }}>
+              <EnterpriseField label="Verified Email Address">
+                <input type="email" value={currentUser.email || ''} disabled className="kav-ent-input" style={{ opacity: 0.7 }} />
+              </EnterpriseField>
 
-              <div>
-                <label className="form-label" style={{ fontSize: '0.8rem' }}>Full Name *</label>
+              <EnterpriseField label="Full Name *">
                 <input
                   type="text"
                   required
                   value={profileName}
                   onChange={(e) => setProfileName(e.target.value)}
-                  className="form-control"
+                  className="kav-ent-input"
                 />
-              </div>
+              </EnterpriseField>
 
-              <div>
-                <label className="form-label" style={{ fontSize: '0.8rem' }}>Mobile Phone</label>
+              <EnterpriseField label="Mobile Phone">
                 <input
                   type="tel"
                   value={profilePhone}
                   onChange={(e) => setProfilePhone(e.target.value)}
-                  className="form-control"
+                  className="kav-ent-input"
                 />
-              </div>
+              </EnterpriseField>
 
-              <div>
-                <label className="form-label" style={{ fontSize: '0.8rem' }}>Company / Organization</label>
+              <EnterpriseField label="Company / Organization">
                 <input
                   type="text"
                   value={profileCompany}
                   onChange={(e) => setProfileCompany(e.target.value)}
-                  className="form-control"
+                  className="kav-ent-input"
                 />
-              </div>
+              </EnterpriseField>
 
-              <button type="submit" disabled={isSavingProfile} className="btn btn-primary" style={{ alignSelf: 'flex-start', padding: '0.7rem 1.4rem' }}>
-                {isSavingProfile ? 'Saving...' : 'Save Profile Changes'}
-              </button>
+              <div style={{ gridColumn: '1 / -1', marginTop: '0.25rem' }}>
+                <button type="submit" disabled={isSavingProfile} className="kav-ent-btn kav-ent-btn-primary">
+                  {isSavingProfile ? 'Saving Changes...' : 'Save Profile Changes'}
+                </button>
+              </div>
             </form>
-          </div>
+          </EnterpriseCard>
         )}
         </WorkspaceShell>
       </div>

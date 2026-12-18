@@ -48,6 +48,7 @@ import { handleEnterpriseRequest } from './enterpriseRoutes.js';
 import { handleEnterpriseOsRequest } from './enterpriseOsRoutes.js';
 import { handleRecruitmentRequest } from './recruitmentRoutes.js';
 import { handleTrainingAcademyRequest } from './trainingAcademyRoutes.js';
+import { handleCoordinationRequest } from './coordinationRoutes.js';
 import { handleAutomationRequest } from './automationRoutes.js';
 import { onNewEnquiryAutomation } from './automationEngine.js';
 import { maybeAutoConfirmPaymentContinuous } from './osCrmSuccessFinanceDb.js';
@@ -207,6 +208,7 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
     !pathname.startsWith('/api/recruitment') &&
     !pathname.startsWith('/api/admin/recruitment') &&
     !pathname.startsWith('/api/training') &&
+    !pathname.startsWith('/api/coordination') &&
     pathname !== '/api/rtc/signal'
   ) {
     return false;
@@ -292,6 +294,20 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
     ) {
       return sendJson(res, 503, { success: false, error: `File & code uploads temporarily frozen by administrator: ${secState.lockReason || 'Security scan active.'}` }), true;
     }
+
+    // Founder-Led Recruitment, External Exams, IST Interviews, Zoom Training & Task Coordination
+    const handledCoordination = await handleCoordinationRequest({
+      req,
+      res,
+      pathname,
+      method,
+      query: queryObj,
+      session: sessionForLifecycle,
+      env,
+      dbPath,
+      options
+    });
+    if (handledCoordination) return true;
 
     // Enterprise Suite (Modules 1-22+: AI Engine, Previews, 16-Stage Timeline, Agreements, Feedback, Attendance, Finance, Invoices, Search)
     const handledEnterprise = await handleEnterpriseRequest({
