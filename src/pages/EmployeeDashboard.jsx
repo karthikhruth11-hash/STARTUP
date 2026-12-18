@@ -21,6 +21,7 @@ import EmployeeAiTasksPanel from '../components/ai-studio/EmployeeAiTasksPanel';
 import EmployeeV2Panels from '../components/lifecycle/EmployeeV2Panels';
 import EnterpriseEmployeeHub from '../components/enterprise/EnterpriseEmployeeHub';
 import EmployeeDepartmentOs from '../components/os/EmployeeDepartmentOs';
+import EmployeeTrainingAcademy from '../components/training/EmployeeTrainingAcademy';
 import WorkspaceShell from '../components/workspace/WorkspaceShell';
 import { getEmployeeNavigationGroups } from '../config/workspaceNavigation';
 import { LuxuryScoreGauge, LuxuryBarChart } from '../components/charts/PremiumCharts';
@@ -339,6 +340,8 @@ export default function EmployeeDashboard() {
             {tab === 'enterprise-hub' && <EnterpriseEmployeeHub projects={projects} />}
 
             {tab === 'department-os' && <EmployeeDepartmentOs />}
+
+            {tab === 'training-academy' && <EmployeeTrainingAcademy />}
 
             {tab === 'payments' && (
               <div style={{ backgroundColor: '#0c111e', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.5rem' }}>

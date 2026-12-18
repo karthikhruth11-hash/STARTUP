@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { getDb } from './db.js';
 import { ensureRecruitmentSchema } from './recruitmentMigrations.js';
+import { ensureTrainingAcademySchema } from './trainingAcademyDb.js';
 
 const WS_MAGIC_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -48,6 +49,17 @@ function broadcastRoom(roomCode, msg, excludePeerId = null) {
   for (const peer of peers) {
     if (excludePeerId && peer.peerId === excludePeerId) continue;
     sendWsJson(peer, msg);
+  }
+}
+
+function sendToTargetPeer(roomCode, targetPeerId, msg) {
+  const peers = ROOM_PEERS.get(roomCode);
+  if (!peers) return;
+  for (const peer of peers) {
+    if (peer.peerId === targetPeerId) {
+      sendWsJson(peer, msg);
+      break;
+    }
   }
 }
 
@@ -118,10 +130,13 @@ export function attachRecruitmentWebRtcSignaling(httpServer, dbPath = null) {
   httpServer.on('upgrade', (req, socket) => {
     try {
       const url = new URL(req.url || '/', 'http://localhost');
-      if (url.pathname !== '/ws/recruitment-interview') return;
+      const isInterviewWs = url.pathname === '/ws/recruitment-interview';
+      const isClassroomWs = url.pathname === '/ws/training-classroom';
+      if (!isInterviewWs && !isClassroomWs) return;
 
       const roomCode = String(url.searchParams.get('roomCode') || '').trim();
       const token = String(url.searchParams.get('token') || '').trim();
+      const displayName = String(url.searchParams.get('name') || '').trim().slice(0, 60);
       if (!roomCode || !token) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
@@ -129,17 +144,34 @@ export function attachRecruitmentWebRtcSignaling(httpServer, dbPath = null) {
       }
 
       ensureRecruitmentSchema(dbPath);
+      ensureTrainingAcademySchema(dbPath);
       const db = getDb(dbPath);
-      const room = db.prepare(`SELECT * FROM interview_rooms WHERE room_code = ?`).get(roomCode);
-      if (!room || room.status === 'ENDED') {
-        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-        socket.destroy();
-        return;
-      }
 
+      let room = null;
       let role = null;
-      if (token === room.admin_join_token) role = 'ADMIN';
-      else if (token === room.applicant_join_token) role = 'APPLICANT';
+      let waitingRoomEnabled = false;
+
+      if (isInterviewWs) {
+        room = db.prepare(`SELECT * FROM interview_rooms WHERE room_code = ?`).get(roomCode);
+        if (!room || room.status === 'ENDED') {
+          socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        if (token === room.admin_join_token) role = 'ADMIN';
+        else if (token === room.applicant_join_token) role = 'APPLICANT';
+        waitingRoomEnabled = Boolean(room.waiting_room_enabled);
+      } else {
+        room = db.prepare(`SELECT * FROM training_classes WHERE room_code = ?`).get(roomCode);
+        if (!room || room.status === 'ENDED') {
+          socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        if (token === room.host_join_token) role = 'ADMIN';
+        else if (token === room.student_join_token) role = 'TRAINEE';
+        waitingRoomEnabled = false;
+      }
 
       if (!role) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
@@ -164,31 +196,53 @@ export function attachRecruitmentWebRtcSignaling(httpServer, dbPath = null) {
       ].join('\r\n'));
 
       const peerId = `${role}-${crypto.randomBytes(4).toString('hex')}`;
-      const peer = { peerId, role, roomCode, socket, admitted: role === 'ADMIN' || !room.waiting_room_enabled };
+      const peer = {
+        peerId,
+        role,
+        displayName: displayName || role,
+        roomCode,
+        socket,
+        admitted: role === 'ADMIN' || !waitingRoomEnabled
+      };
 
       if (!ROOM_PEERS.has(roomCode)) ROOM_PEERS.set(roomCode, new Set());
       const peers = ROOM_PEERS.get(roomCode);
 
-      // Replace stale socket of same role on reconnect
-      for (const existing of peers) {
-        if (existing.role === role) {
-          try { existing.socket.destroy(); } catch { /* ignore */ }
-          peers.delete(existing);
+      // In 1:1 interview rooms, replace stale socket of same role on reconnect;
+      // In multi-participant training classrooms, allow multiple trainees concurrently!
+      if (isInterviewWs) {
+        for (const existing of peers) {
+          if (existing.role === role) {
+            try { existing.socket.destroy(); } catch { /* ignore */ }
+            peers.delete(existing);
+          }
         }
       }
       peers.add(peer);
 
-      const snapshotPeers = Array.from(peers).map((p) => ({ peerId: p.peerId, role: p.role, admitted: p.admitted }));
+      const snapshotPeers = Array.from(peers).map((p) => ({
+        peerId: p.peerId,
+        role: p.role,
+        displayName: p.displayName,
+        admitted: p.admitted
+      }));
       sendWsJson(peer, {
         type: 'room-joined',
         roomCode,
         role,
         peerId,
-        waitingRoomEnabled: Boolean(room.waiting_room_enabled),
+        waitingRoomEnabled,
         peers: snapshotPeers
       });
 
-      broadcastRoom(roomCode, { type: 'peer-joined', peerId, role, admitted: peer.admitted, peers: snapshotPeers }, peerId);
+      broadcastRoom(roomCode, {
+        type: 'peer-joined',
+        peerId,
+        role,
+        displayName: peer.displayName,
+        admitted: peer.admitted,
+        peers: snapshotPeers
+      }, peerId);
 
       let cleanedUp = false;
       const cleanup = () => {
@@ -211,9 +265,20 @@ export function attachRecruitmentWebRtcSignaling(httpServer, dbPath = null) {
       const feed = createFrameDecoder(
         (msg) => {
           const type = String(msg?.type || '');
-          if (['offer', 'answer', 'ice-candidate', 'media-state', 'chat-ping'].includes(type)) {
-            broadcastRoom(roomCode, { ...msg, fromPeerId: peerId, fromRole: role }, peerId);
-          } else if (type === 'admit-applicant' && role === 'ADMIN') {
+          if (['offer', 'answer', 'ice-candidate', 'media-state', 'chat-ping', 'class-chat', 'raise-hand', 'screen-share-state'].includes(type)) {
+            const outbound = { ...msg, fromPeerId: peerId, fromRole: role, senderName: peer.displayName };
+            if (msg.targetPeerId) {
+              sendToTargetPeer(roomCode, msg.targetPeerId, outbound);
+            } else {
+              broadcastRoom(roomCode, outbound, peerId);
+            }
+          } else if (type === 'whiteboard-update' && role === 'ADMIN' && isClassroomWs) {
+            const notes = String(msg.notes || '');
+            try {
+              db.prepare(`UPDATE training_classes SET whiteboard_notes = ? WHERE id = ?`).run(notes, room.id);
+            } catch { /* ignore */ }
+            broadcastRoom(roomCode, { type: 'whiteboard-update', notes, fromPeerId: peerId }, peerId);
+          } else if (type === 'admit-applicant' && role === 'ADMIN' && isInterviewWs) {
             for (const p of peers) {
               if (p.role === 'APPLICANT') p.admitted = true;
             }
@@ -223,7 +288,7 @@ export function attachRecruitmentWebRtcSignaling(httpServer, dbPath = null) {
             broadcastRoom(roomCode, { type: 'participant-admitted', by: 'ADMIN', roomStatus: 'LIVE' });
           } else if (type === 'mute-participant' && role === 'ADMIN') {
             broadcastRoom(roomCode, { type: 'remote-mute-command', muted: Boolean(msg.muted) }, peerId);
-          } else if (type === 'recording-consent') {
+          } else if (type === 'recording-consent' && isInterviewWs) {
             const col = role === 'ADMIN' ? 'recording_consent_admin' : 'recording_consent_applicant';
             db.prepare(`UPDATE interview_rooms SET ${col} = ? WHERE id = ?`).run(msg.consent ? 1 : 0, room.id);
             const updated = db.prepare(`SELECT recording_consent_admin, recording_consent_applicant FROM interview_rooms WHERE id = ?`).get(room.id);
@@ -234,10 +299,14 @@ export function attachRecruitmentWebRtcSignaling(httpServer, dbPath = null) {
             });
           } else if (type === 'end-interview' && role === 'ADMIN') {
             const now = new Date().toISOString();
-            db.prepare(`UPDATE interview_rooms SET status = 'ENDED', ended_at = ? WHERE id = ?`).run(now, room.id);
-            db.prepare(`UPDATE interview_schedules SET status = 'COMPLETED', updated_at = ? WHERE id = ?`).run(now, room.schedule_id);
-            db.prepare(`UPDATE employee_applications SET status = 'INTERVIEW_COMPLETED', updated_at = ? WHERE id = ? AND status = 'INTERVIEW_SCHEDULED'`).run(now, room.application_id);
-            broadcastRoom(roomCode, { type: 'interview-ended', by: 'ADMIN' });
+            if (isInterviewWs) {
+              db.prepare(`UPDATE interview_rooms SET status = 'ENDED', ended_at = ? WHERE id = ?`).run(now, room.id);
+              db.prepare(`UPDATE interview_schedules SET status = 'COMPLETED', updated_at = ? WHERE id = ?`).run(now, room.schedule_id);
+              db.prepare(`UPDATE employee_applications SET status = 'INTERVIEW_COMPLETED', updated_at = ? WHERE id = ? AND status = 'INTERVIEW_SCHEDULED'`).run(now, room.application_id);
+            } else {
+              db.prepare(`UPDATE training_classes SET status = 'ENDED', ended_at = ? WHERE id = ?`).run(now, room.id);
+            }
+            broadcastRoom(roomCode, { type: isInterviewWs ? 'interview-ended' : 'class-ended', by: 'ADMIN' });
           }
         },
         (pingPayload) => {

@@ -239,6 +239,14 @@ export function getAdminNavigationGroups(counts = {}) {
           steps: ['Review candidate profile & PDF resume', 'Approve for Mock Exam -> Schedule Live WebRTC Interview -> Hire & Onboard']
         },
         {
+          id: 'training-academy',
+          label: 'Training Classes & AI Skill Academy',
+          badge: 'First 10 Free',
+          badgeTone: 'emerald',
+          shortDesc: 'Verify employee profiles & interviews, evaluate language/basics readiness with AI, assign Basics/Advanced tracks (first 10 members ₹0), host Zoom-style live classes & send study sources.',
+          steps: ['Verify profile & interview -> Analyze skills & languages with AI', 'Assign track (Free Seat #1-10) -> Start Zoom-style live class & share sources']
+        },
+        {
           id: 'workers',
           label: 'Staff & Worker Approvals',
           badge: pendingWorkersCount > 0 ? `${pendingWorkersCount} Pending` : String(allWorkersCount),
@@ -327,9 +335,17 @@ export function getEmployeeNavigationGroups(counts = {}) {
     },
     {
       id: 'emp-os',
-      title: '2. Company & Team OS',
+      title: '2. Live Training & Company OS',
       domain: 'ai',
       items: [
+        {
+          id: 'training-academy',
+          label: 'Online Training Classes & Study Hub',
+          badge: 'Zoom Live',
+          badgeTone: 'emerald',
+          shortDesc: 'Join face-to-face Zoom/BYJU\'S-style online training classes, view your AI skill & language evaluation, Founding Seat #1-10 Free (₹0) status & study sources.',
+          steps: ['Inspect your verified profile & AI assessment track', 'Join live video classes & complete assigned study sources']
+        },
         {
           id: 'department-os',
           label: 'Depts, HR, OKRs & AI Agents',

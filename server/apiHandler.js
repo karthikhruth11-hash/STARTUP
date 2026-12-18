@@ -47,6 +47,7 @@ import { handlePlatformV2Request } from './platformV2Routes.js';
 import { handleEnterpriseRequest } from './enterpriseRoutes.js';
 import { handleEnterpriseOsRequest } from './enterpriseOsRoutes.js';
 import { handleRecruitmentRequest } from './recruitmentRoutes.js';
+import { handleTrainingAcademyRequest } from './trainingAcademyRoutes.js';
 import { handleAutomationRequest } from './automationRoutes.js';
 import { onNewEnquiryAutomation } from './automationEngine.js';
 import { maybeAutoConfirmPaymentContinuous } from './osCrmSuccessFinanceDb.js';
@@ -204,7 +205,9 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
     !pathname.startsWith('/api/automation') &&
     !pathname.startsWith('/api/admin/automation') &&
     !pathname.startsWith('/api/recruitment') &&
-    !pathname.startsWith('/api/admin/recruitment')
+    !pathname.startsWith('/api/admin/recruitment') &&
+    !pathname.startsWith('/api/training') &&
+    pathname !== '/api/rtc/signal'
   ) {
     return false;
   }
@@ -330,6 +333,19 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
       options
     });
     if (handledRec) return true;
+
+    // Employee Verification, Interview -> AI Skill Decision & Zoom-Style Online Training Academy
+    const handledTraining = await handleTrainingAcademyRequest({
+      req,
+      res,
+      pathname,
+      method,
+      query: queryObj,
+      session: sessionForLifecycle,
+      env,
+      dbPath
+    });
+    if (handledTraining) return true;
 
     // 24/7 Autonomous AI Concierge, ML Lead Scorer & Real-Time Automation Engine
     const handledAuto = await handleAutomationRequest({

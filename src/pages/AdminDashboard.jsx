@@ -87,6 +87,7 @@ import FounderCommandOs from '../components/os/FounderCommandOs';
 import AdminOrgOpsOs from '../components/os/AdminOrgOpsOs';
 import CompanyGrowthDashboard from '../components/os/CompanyGrowthDashboard';
 import AdminRecruitmentCenter from '../components/recruitment/AdminRecruitmentCenter';
+import AdminTrainingAcademy from '../components/training/AdminTrainingAcademy';
 import AdminAutomationHub from '../components/os/AdminAutomationHub';
 
 export default function AdminDashboard() {
@@ -2610,6 +2611,8 @@ export default function AdminDashboard() {
             SECTION: STAFF & WORKER APPROVALS DESK + FULL RECRUITMENT OS
            ============================================================ */}
         {adminSection === 'recruitment-system' && <AdminRecruitmentCenter />}
+
+        {adminSection === 'training-academy' && <AdminTrainingAcademy />}
 
         {adminSection === 'workers' && renderWorkerApprovalsDesk()}
 
