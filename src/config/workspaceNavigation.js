@@ -304,74 +304,98 @@ export function getAdminNavigationGroups(counts = {}) {
  * Builds structured Employee Workspace navigation groups.
  */
 export function getEmployeeNavigationGroups(counts = {}) {
-  const { projectsCount = 0, payoutsCount = 0, examsCount = 0, classesCount = 0, interviewsCount = 0, tasksCount = 0, notificationsCount = 0 } = counts;
-  return [
+  const {
+    projectsCount = 0,
+    payoutsCount = 0,
+    examsCount = 0,
+    classesCount = 0,
+    interviewsCount = 0,
+    tasksCount = 0,
+    notificationsCount = 0,
+    accessState = null
+  } = counts;
+  const fullPortalUnlocked = accessState ? Boolean(accessState.fullPortalUnlocked) : true;
+  const examUnlocked = accessState ? Boolean(accessState.applicationApprovedForExam || accessState.fullPortalUnlocked) : true;
+  const interviewUnlocked = accessState ? Boolean(accessState.interviewAccessUnlocked || accessState.fullPortalUnlocked) : true;
+
+  const coreItems = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      shortDesc: fullPortalUnlocked
+        ? 'Welcome cockpit showing Employee ID, department, designation, account status, upcoming Zoom classes, and important notifications.'
+        : 'Recruitment & verification status cockpit. Full portal features unlock once Administrator approves selection after your live interview.',
+      steps: fullPortalUnlocked
+        ? ['Review upcoming Zoom training classes & tasks', 'Check company announcements & recruitment status']
+        : ['Await Admin approval & shortlist -> Complete external exam -> Attend scheduled live interview -> Receive full portal access']
+    },
+    {
+      id: 'profile',
+      label: 'My Profile',
+      shortDesc: 'Personal details, educational qualifications, technical skills, uploaded resume, portfolio links & account security.',
+      steps: ['Keep mobile, skills, and photograph updated', 'Change account password or sign out securely']
+    },
+    {
+      id: 'application',
+      label: 'My Application',
+      shortDesc: 'Original candidate application history, 10-stage recruitment timeline, examination & selection status.',
+      steps: ['Track all recruitment milestones & admin notes', 'Download submitted candidate documents']
+    },
+    ...(examUnlocked ? [{
+      id: 'examinations',
+      label: 'My Examinations',
+      badge: examsCount > 0 ? String(examsCount) : null,
+      badgeTone: 'amber',
+      shortDesc: 'Assigned external examination links, instructions, deadlines, and Administrator-confirmed completion results.',
+      steps: ['Open external examination URL on time', 'View confirmed result & Administrator remarks']
+    }] : []),
+    ...(interviewUnlocked ? [{
+      id: 'interviews',
+      label: 'My Interviews',
+      badge: interviewsCount > 0 ? String(interviewsCount) : null,
+      badgeTone: 'blue',
+      shortDesc: 'Scheduled IST video interview dates, times, instructions, direct Zoom/Google Meet Join links & history.',
+      steps: ['Check scheduled IST date first', 'Click Join Live Interview once Administrator shares the meeting URL']
+    }] : []),
+    ...(fullPortalUnlocked ? [
+      {
+        id: 'training',
+        label: 'My Training',
+        badge: classesCount > 0 ? `${classesCount} Classes` : null,
+        badgeTone: 'emerald',
+        shortDesc: 'Upcoming Zoom classes coordinated by Karthik C., direct Join Class links, training notices & shared study materials.',
+        steps: ['Open upcoming Zoom session link on schedule', 'Access assigned PDFs, code repos & external resources']
+      },
+      {
+        id: 'tasks',
+        label: 'My Tasks',
+        badge: tasksCount > 0 ? String(tasksCount) : null,
+        badgeTone: 'amber',
+        shortDesc: 'Assigned engineering/training tasks, deadlines, progress status updates, deliverable link submissions & feedback.',
+        steps: ['Move task IN_PROGRESS -> SUBMITTED', 'Submit GitHub/Vercel link & deliverable summary']
+      }
+    ] : []),
+    {
+      id: 'notifications',
+      label: 'Notifications',
+      badge: notificationsCount > 0 ? String(notificationsCount) : null,
+      badgeTone: notificationsCount > 0 ? 'rose' : 'neutral',
+      shortDesc: 'Application updates, external exams, IST interview changes, training invites, tasks & company announcements.',
+      steps: ['Stay updated on new announcements', 'Check training or interview schedule changes']
+    }
+  ];
+
+  const groups = [
     {
       id: 'emp-portal-core',
       title: '1. Employee Portal & Coordination',
       domain: 'people',
-      items: [
-        {
-          id: 'overview',
-          label: 'Overview',
-          shortDesc: 'Welcome cockpit showing Employee ID, department, designation, account status, upcoming Zoom classes, and important notifications.',
-          steps: ['Review upcoming Zoom training classes & tasks', 'Check company announcements & recruitment status']
-        },
-        {
-          id: 'profile',
-          label: 'My Profile',
-          shortDesc: 'Personal details, educational qualifications, technical skills, uploaded resume, portfolio links & account security.',
-          steps: ['Keep mobile, skills, and photograph updated', 'Change account password or sign out securely']
-        },
-        {
-          id: 'application',
-          label: 'My Application',
-          shortDesc: 'Original candidate application history, 10-stage recruitment timeline, examination & selection status.',
-          steps: ['Track all recruitment milestones & admin notes', 'Download submitted candidate documents']
-        },
-        {
-          id: 'examinations',
-          label: 'My Examinations',
-          badge: examsCount > 0 ? String(examsCount) : null,
-          badgeTone: 'amber',
-          shortDesc: 'Assigned external examination links, instructions, deadlines, and Administrator-confirmed completion results.',
-          steps: ['Open external examination URL on time', 'View confirmed result & Administrator remarks']
-        },
-        {
-          id: 'interviews',
-          label: 'My Interviews',
-          badge: interviewsCount > 0 ? String(interviewsCount) : null,
-          badgeTone: 'blue',
-          shortDesc: 'Scheduled IST video interview dates, times, instructions, direct Zoom/Google Meet Join links & history.',
-          steps: ['Read Founder interview briefing notes', 'Click Join Interview at your scheduled IST time']
-        },
-        {
-          id: 'training',
-          label: 'My Training',
-          badge: classesCount > 0 ? `${classesCount} Classes` : null,
-          badgeTone: 'emerald',
-          shortDesc: 'Upcoming Zoom classes coordinated by Karthik C., direct Join Class links, training notices & shared study materials.',
-          steps: ['Open upcoming Zoom session link on schedule', 'Access assigned PDFs, code repos & external resources']
-        },
-        {
-          id: 'tasks',
-          label: 'My Tasks',
-          badge: tasksCount > 0 ? String(tasksCount) : null,
-          badgeTone: 'amber',
-          shortDesc: 'Assigned engineering/training tasks, deadlines, progress status updates, deliverable link submissions & feedback.',
-          steps: ['Move task IN_PROGRESS -> SUBMITTED', 'Submit GitHub/Vercel link & deliverable summary']
-        },
-        {
-          id: 'notifications',
-          label: 'Notifications',
-          badge: notificationsCount > 0 ? String(notificationsCount) : null,
-          badgeTone: notificationsCount > 0 ? 'rose' : 'neutral',
-          shortDesc: 'Application updates, external exams, IST interview changes, training invites, tasks & company announcements.',
-          steps: ['Stay updated on new announcements', 'Check training or interview schedule changes']
-        }
-      ]
-    },
-    {
+      items: coreItems
+    }
+  ];
+
+  if (fullPortalUnlocked) {
+    groups.push({
       id: 'emp-engineering',
       title: '2. Project Delivery & Company OS',
       domain: 'delivery',
@@ -411,8 +435,10 @@ export function getEmployeeNavigationGroups(counts = {}) {
           steps: ['Verify completed project share amounts', 'Track bank transfer reference numbers']
         }
       ]
-    }
-  ];
+    });
+  }
+
+  return groups;
 }
 
 /**

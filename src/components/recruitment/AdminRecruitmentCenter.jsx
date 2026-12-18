@@ -718,9 +718,9 @@ export default function AdminRecruitmentCenter() {
                     <option value="TEAMS">Microsoft Teams</option>
                   </select>
                 </EnterpriseField>
-                <EnterpriseField label="Video Meeting URL *">
-                  <input type="url" className="kav-ent-input" placeholder="https://zoom.us/j/..." value={scheduleForm.meetingUrl} onChange={(e) => setScheduleForm((p) => ({ ...p, meetingUrl: e.target.value }))} />
-                </EnterpriseField>
+                <EnterpriseField label="Video Meeting URL (Optional now — or share on interview date)">
+                <input type="url" className="kav-ent-input" placeholder="Leave blank to set date first, or paste https://zoom.us/j/..." value={scheduleForm.meetingUrl} onChange={(e) => setScheduleForm((p) => ({ ...p, meetingUrl: e.target.value }))} />
+              </EnterpriseField>
               </div>
 
               <EnterpriseField label="Interview Instructions">
@@ -749,9 +749,15 @@ export default function AdminRecruitmentCenter() {
                     </div>
                     <div style={{ fontSize: '0.73rem', color: '#cbd5e1' }}>
                       {iv.scheduled_date} {iv.scheduled_time} IST ({iv.duration_minutes}m) • {iv.meeting_platform}
+                      {iv.external_meeting_url ? ' • Link Shared' : ' • Date Shared (Awaiting Link)'}
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
-                      <button type="button" onClick={() => setScheduleForm({ scheduleId: iv.id, applicationId: iv.application_id, scheduledDate: iv.scheduled_date, scheduledTime: iv.scheduled_time, durationMinutes: iv.duration_minutes || 30, meetingPlatform: iv.meeting_platform || 'ZOOM', meetingUrl: iv.external_meeting_url || '', invitationMessage: iv.invitation_message || '' })} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>Reschedule</button>
+                      {scheduleForm.meetingUrl && (
+                        <button type="button" onClick={() => handleInterviewAction({ action: 'PUBLISH_LINK', scheduleId: iv.id, meetingUrl: scheduleForm.meetingUrl, meetingPlatform: scheduleForm.meetingPlatform, invitationMessage: scheduleForm.invitationMessage })} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>
+                          Share Meeting URL Above
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setScheduleForm({ scheduleId: iv.id, applicationId: iv.application_id, scheduledDate: iv.scheduled_date, scheduledTime: iv.scheduled_time, durationMinutes: iv.duration_minutes || 30, meetingPlatform: iv.meeting_platform || 'ZOOM', meetingUrl: iv.external_meeting_url || '', invitationMessage: iv.invitation_message || '' })} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>Reschedule / Edit Link</button>
                       <button type="button" onClick={() => handleInterviewAction({ action: 'SEND_REMINDER', scheduleId: iv.id })} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>Send Reminder</button>
                       <button type="button" onClick={() => handleInterviewAction({ action: 'COMPLETE', scheduleId: iv.id })} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>Mark Completed</button>
                       <button type="button" onClick={() => handleInterviewAction({ action: 'NO_SHOW', scheduleId: iv.id })} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.7rem', padding: '0.3rem 0.55rem' }}>No-Show</button>

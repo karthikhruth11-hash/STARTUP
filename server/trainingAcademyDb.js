@@ -4,6 +4,7 @@ import { getDb, hashPassword, isAuthorizedAdminSession, logAudit, verifyPassword
 import { resolveOllamaConfig } from './ollamaClient.js';
 import { ensureRecruitmentSchema } from './recruitmentMigrations.js';
 import { getEmployeeExamsWorkspace } from './recruitmentDb.js';
+import { computeSequentialAccessGate } from './accessGate.js';
 
 const uid = (p) => `${p}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
@@ -973,11 +974,19 @@ export function getEmployeeEnterprisePortalOverview(session, dbPath = null, env 
   const userRow = db.prepare(`SELECT id, name, email, phone, company, role, worker_id, department, status, is_verified, extra_json, created_at FROM users WHERE LOWER(email) = ?`).get(email) || null;
   const empRow = db.prepare(`SELECT * FROM employees WHERE LOWER(email) = ?`).get(email) || null;
   const profileRow = db.prepare(`SELECT * FROM employee_profiles WHERE LOWER(email) = ?`).get(email) || null;
-  const appRow = db.prepare(`SELECT id, status, preferred_department, preferred_job_role, city, state, portfolio_url, github_url, linkedin_url FROM employee_applications WHERE LOWER(applicant_email) = ?`).get(email) || null;
+  let appRow = null;
+  try {
+    appRow = db.prepare(`SELECT id, status, workflow_stage, interview_approved, preferred_department, preferred_job_role, city, state, portfolio_url, github_url, linkedin_url FROM employee_applications WHERE LOWER(applicant_email) = ?`).get(email) || null;
+  } catch {
+    appRow = db.prepare(`SELECT id, status, preferred_department, preferred_job_role, city, state, portfolio_url, github_url, linkedin_url FROM employee_applications WHERE LOWER(applicant_email) = ?`).get(email) || null;
+  }
   const extra = safeJsonParse(userRow?.extra_json, {});
+  const isAdmin = isAuthorizedAdminSession(session, env);
+  const accessState = computeSequentialAccessGate({ userRow, appRow, isAdmin });
 
-  const training = getEmployeeTrainingPortal(session, dbPath);
-  const examData = getEmployeeExamsWorkspace(session, dbPath);
+  const trainingRaw = accessState.fullPortalUnlocked ? getEmployeeTrainingPortal(session, dbPath) : { ok: true, classes: [], sources: [], attendance: [], assessment: null, enrollment: null };
+  const training = trainingRaw;
+  const examData = accessState.fullPortalUnlocked ? getEmployeeExamsWorkspace(session, dbPath) : { exams: [], attempts: [], results: [] };
   const notifications = db.prepare(`SELECT * FROM employee_notifications WHERE LOWER(recipient_email) = ? ORDER BY created_at DESC LIMIT 25`).all(email);
 
   const sources = training.sources || [];
@@ -1017,6 +1026,7 @@ export function getEmployeeEnterprisePortalOverview(session, dbPath = null, env 
 
   return {
     ok: true,
+    accessState,
     profile,
     stats: {
       trainingCompletionPercent: trainingPercent,

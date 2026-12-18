@@ -1,60 +1,12 @@
 import { getDb } from './db.js';
 import { ensureRecruitmentSchema } from './recruitmentMigrations.js';
 import { ensureTrainingAcademySchema } from './trainingAcademyDb.js';
-
-export const COORDINATION_WORKFLOW_STAGES = [
-  'APPLICATION_RECEIVED',
-  'UNDER_REVIEW',
-  'SHORTLISTED',
-  'EXAMINATION_ASSIGNED',
-  'EXAMINATION_COMPLETED',
-  'INTERVIEW_APPROVED',
-  'INTERVIEW_SCHEDULED',
-  'INTERVIEW_COMPLETED',
-  'SELECTED',
-  'REJECTED',
-  'HIRED'
-];
-
-export const STAGE_TO_LEGACY_STATUS = {
-  APPLICATION_RECEIVED: 'PENDING_REVIEW',
-  UNDER_REVIEW: 'UNDER_REVIEW',
-  SHORTLISTED: 'SHORTLISTED',
-  EXAMINATION_ASSIGNED: 'APPROVED_FOR_TEST',
-  EXAMINATION_COMPLETED: 'TEST_COMPLETED',
-  INTERVIEW_APPROVED: 'TEST_COMPLETED',
-  INTERVIEW_SCHEDULED: 'INTERVIEW_SCHEDULED',
-  INTERVIEW_COMPLETED: 'INTERVIEW_COMPLETED',
-  SELECTED: 'SELECTED',
-  REJECTED: 'REJECTED',
-  HIRED: 'HIRED'
-};
-
-export function inferWorkflowStageFromApp(app) {
-  if (!app) return 'APPLICATION_RECEIVED';
-  if (app.workflow_stage && COORDINATION_WORKFLOW_STAGES.includes(app.workflow_stage)) {
-    return app.workflow_stage;
-  }
-  if (app.interview_approved && !['INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'REJECTED', 'HIRED', 'ONBOARDED'].includes(app.status)) {
-    return 'INTERVIEW_APPROVED';
-  }
-  const map = {
-    DRAFT: 'APPLICATION_RECEIVED',
-    PENDING_REVIEW: 'APPLICATION_RECEIVED',
-    UNDER_REVIEW: 'UNDER_REVIEW',
-    SHORTLISTED: 'SHORTLISTED',
-    ADDITIONAL_INFORMATION_REQUIRED: 'UNDER_REVIEW',
-    APPROVED_FOR_TEST: 'EXAMINATION_ASSIGNED',
-    TEST_COMPLETED: 'EXAMINATION_COMPLETED',
-    INTERVIEW_SCHEDULED: 'INTERVIEW_SCHEDULED',
-    INTERVIEW_COMPLETED: 'INTERVIEW_COMPLETED',
-    SELECTED: 'SELECTED',
-    REJECTED: 'REJECTED',
-    HIRED: 'HIRED',
-    ONBOARDED: 'HIRED'
-  };
-  return map[app.status] || 'APPLICATION_RECEIVED';
-}
+export {
+  COORDINATION_WORKFLOW_STAGES,
+  STAGE_TO_LEGACY_STATUS,
+  inferWorkflowStageFromApp,
+  computeSequentialAccessGate
+} from './accessGate.js';
 
 export function ensureCoordinationSchema(dbPath = null) {
   ensureRecruitmentSchema(dbPath);
@@ -161,6 +113,7 @@ export function ensureCoordinationSchema(dbPath = null) {
     `ALTER TABLE interview_schedules ADD COLUMN instructions TEXT DEFAULT ''`,
     `ALTER TABLE interview_schedules ADD COLUMN no_show_marked INTEGER NOT NULL DEFAULT 0`,
     `ALTER TABLE interview_schedules ADD COLUMN reminder_sent_at TEXT DEFAULT ''`,
+    `ALTER TABLE interview_schedules ADD COLUMN opened_at TEXT DEFAULT ''`,
     `ALTER TABLE interview_evaluations ADD COLUMN programming_knowledge_score INTEGER DEFAULT 0`,
     `ALTER TABLE interview_evaluations ADD COLUMN logical_reasoning_score INTEGER DEFAULT 0`,
     `ALTER TABLE interview_evaluations ADD COLUMN practical_skills_score INTEGER DEFAULT 0`,

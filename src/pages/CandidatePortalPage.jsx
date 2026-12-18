@@ -90,6 +90,28 @@ export default function CandidatePortalPage({ onNavigate }) {
     }
   };
 
+  const handleJoinLiveInterview = async (iv) => {
+    setError('');
+    setNotice('');
+    setBusyId(iv.id);
+    try {
+      const res = await apiRequest(`/api/coordination/candidate/interviews/${encodeURIComponent(iv.id)}/open`, {
+        method: 'POST',
+        body: '{}'
+      });
+      const url = res.externalUrl || iv.external_meeting_url;
+      if (url && /^https?:\/\//i.test(url)) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      setNotice(res.note || 'Live interview joined! Status recorded as Interview Completed, awaiting Administrator final selection.');
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Unable to open live interview link.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
   if (loading) {
     return (
       <div className="kav-ent-compat min-h-screen bg-slate-950 pt-28 px-4 sm:px-6 lg:px-8">
@@ -129,7 +151,8 @@ export default function CandidatePortalPage({ onNavigate }) {
   const notifications = coordPortal?.notifications || recPortal?.notifications || [];
   const history = coordPortal?.history || recPortal?.application?.history || [];
   const documents = recPortal?.application?.documents || [];
-  const isActivatedEmployee = coordPortal?.user?.role === 'EMPLOYEE' || workflowStage === 'HIRED';
+  const accessState = coordPortal?.accessState || {};
+  const isActivatedEmployee = Boolean(accessState.fullPortalUnlocked);
 
   return (
     <div className="kav-ent-compat min-h-screen bg-slate-950 pt-24 pb-16 px-4 sm:px-6 lg:px-8 text-slate-100">
@@ -304,11 +327,17 @@ export default function CandidatePortalPage({ onNavigate }) {
               <div>
                 <h2 className="text-base font-extrabold text-white">Assigned External Examinations</h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Examinations open in a new window on the official testing link provided by KAVRON Founder & Trainer. Final scores & completion are confirmed by Administrator.
+                  Examinations unlock strictly after Administrator approves and shortlists your application.
                 </p>
               </div>
             </div>
-            {externalExams.length === 0 ? (
+            {!accessState.applicationApprovedForExam ? (
+              <EnterpriseEmptyState
+                icon={Lock}
+                title="Examinations Locked — Awaiting Admin Approval & Shortlist"
+                description="Direct access is restricted. Once Administrator reviews, approves, and shortlists your application, your examination link will unlock here."
+              />
+            ) : externalExams.length === 0 ? (
               <EnterpriseEmptyState
                 icon={Award}
                 title="No External Examinations Assigned Yet"
@@ -369,13 +398,17 @@ export default function CandidatePortalPage({ onNavigate }) {
             <h2 className="text-base font-extrabold text-white flex items-center gap-2">
               <Calendar className="w-4 h-4 text-blue-400" /> Scheduled Video Interviews (Asia/Kolkata IST)
             </h2>
-            {interviews.length === 0 ? (
+            {!accessState.interviewAccessUnlocked ? (
+              <EnterpriseEmptyState
+                icon={Lock}
+                title="Live Interview Locked — Complete Exam & Shortlist First"
+                description="Live interviews unlock only after you complete your assigned examination and Administrator shortlists you for interview."
+              />
+            ) : interviews.length === 0 ? (
               <EnterpriseEmptyState
                 icon={Video}
-                title={app.interview_approved ? 'Interview Approved — Awaiting Time Slot' : 'Interview Scheduling Requires Admin Approval'}
-                description={app.interview_approved
-                  ? 'You are approved for an interview. KAVRON Administrator will schedule your IST time slot and meeting URL shortly.'
-                  : 'Once your application and examination results are reviewed, KAVRON Administrator will approve and schedule your video interview.'}
+                title="Interview Approved — Awaiting Date & Time"
+                description="You are shortlisted for live interview. Administrator will first share your interview date and IST slot, then share the meeting link on interview day."
               />
             ) : (
               <div className="space-y-3">
@@ -390,16 +423,20 @@ export default function CandidatePortalPage({ onNavigate }) {
                       </div>
                       {iv.invitation_message && <div className="text-slate-300 whitespace-pre-line">{iv.invitation_message}</div>}
                     </div>
-                    {iv.external_meeting_url && ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) && (
-                      <a
-                        href={iv.external_meeting_url}
-                        target="_blank"
-                        rel="noreferrer"
+                    {iv.external_meeting_url && ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) ? (
+                      <button
+                        type="button"
+                        disabled={busyId === iv.id}
+                        onClick={() => handleJoinLiveInterview(iv)}
                         className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-2"
                       >
-                        <Video className="w-4 h-4" /> Join Interview
-                      </a>
-                    )}
+                        <Video className="w-4 h-4" /> {busyId === iv.id ? 'Opening...' : 'Join Live Interview'}
+                      </button>
+                    ) : ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) ? (
+                      <span className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-200 text-xs font-semibold">
+                        Date Reserved — Live Link Shared on Interview Date
+                      </span>
+                    ) : null}
                   </div>
                 ))}
               </div>

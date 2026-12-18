@@ -142,16 +142,25 @@ export default function EmployeeDashboard() {
 
   const profile = portal?.profile || {};
   const coordUser = coord?.user || {};
+  const accessState = coord?.accessState || portal?.accessState || {
+    fullPortalUnlocked: roleUpper === 'ADMIN',
+    applicationApprovedForExam: roleUpper === 'ADMIN',
+    interviewAccessUnlocked: roleUpper === 'ADMIN'
+  };
+  const fullPortalUnlocked = Boolean(accessState.fullPortalUnlocked);
+  const examUnlocked = Boolean(accessState.applicationApprovedForExam || fullPortalUnlocked);
+  const interviewUnlocked = Boolean(accessState.interviewAccessUnlocked || fullPortalUnlocked);
+
   const application = coord?.application || null;
   const appHistory = coord?.history || [];
-  const externalExams = coord?.externalExams || [];
-  const interviews = coord?.interviews || [];
-  const classes = (coord?.classes && coord.classes.length > 0) ? coord.classes : (portal?.training?.classes || []);
-  const materials = (coord?.materials && coord.materials.length > 0) ? coord.materials : (portal?.training?.sources || []);
-  const tasks = coord?.tasks || [];
-  const announcements = coord?.announcements || [];
+  const externalExams = examUnlocked ? (coord?.externalExams || []) : [];
+  const interviews = interviewUnlocked ? (coord?.interviews || []) : [];
+  const classes = fullPortalUnlocked ? ((coord?.classes && coord.classes.length > 0) ? coord.classes : (portal?.training?.classes || [])) : [];
+  const materials = fullPortalUnlocked ? ((coord?.materials && coord.materials.length > 0) ? coord.materials : (portal?.training?.sources || [])) : [];
+  const tasks = fullPortalUnlocked ? (coord?.tasks || []) : [];
+  const announcements = fullPortalUnlocked ? (coord?.announcements || []) : [];
   const notifications = (coord?.notifications && coord.notifications.length > 0) ? coord.notifications : (portal?.notifications || []);
-  const activeProject = projects.find((p) => p.id === selectedId) || projects[0] || null;
+  const activeProject = fullPortalUnlocked ? (projects.find((p) => p.id === selectedId) || projects[0] || null) : null;
 
   const handleOpenExternalExam = async (ex) => {
     setError('');
@@ -165,6 +174,26 @@ export default function EmployeeDashboard() {
       const url = res.externalUrl || ex.external_url;
       if (url && /^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
       setNotice(res.note || 'Examination link opened. Final completion & scores are recorded by Administrator.');
+      await loadWorkspace();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleJoinLiveInterview = async (iv) => {
+    setError('');
+    setNotice('');
+    setSaving(true);
+    try {
+      const res = await apiRequest(`/api/coordination/candidate/interviews/${encodeURIComponent(iv.id)}/open`, {
+        method: 'POST',
+        body: '{}'
+      });
+      const url = res.externalUrl || iv.external_meeting_url;
+      if (url && /^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
+      setNotice(res.note || 'Live interview joined and marked attended. Awaiting Administrator final selection.');
       await loadWorkspace();
     } catch (err) {
       setError(err.message);
@@ -377,12 +406,20 @@ export default function EmployeeDashboard() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => setTab('training')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.78rem' }}>
-              <Video size={14} /> My Zoom Classes
-            </button>
-            <button type="button" onClick={() => setTab('tasks')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.78rem' }}>
-              <ClipboardList size={14} /> My Tasks ({tasks.filter((t) => t.status !== 'COMPLETED').length})
-            </button>
+            {fullPortalUnlocked ? (
+              <>
+                <button type="button" onClick={() => setTab('training')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.78rem' }}>
+                  <Video size={14} /> My Zoom Classes
+                </button>
+                <button type="button" onClick={() => setTab('tasks')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.78rem' }}>
+                  <ClipboardList size={14} /> My Tasks ({tasks.filter((t) => t.status !== 'COMPLETED').length})
+                </button>
+              </>
+            ) : (
+              <EnterpriseBadge tone="amber">
+                <Lock size={12} /> Sequential Unlock Active ({accessState.workflowStage || 'PENDING'})
+              </EnterpriseBadge>
+            )}
             <button type="button" onClick={loadWorkspace} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.78rem' }}>
               <RefreshCw size={14} /> Refresh
             </button>
@@ -405,37 +442,82 @@ export default function EmployeeDashboard() {
               classesCount: classes.length,
               interviewsCount: interviews.length,
               tasksCount: tasks.filter((t) => t.status !== 'COMPLETED').length,
-              notificationsCount: notifications.filter((n) => !n.is_read).length + announcements.length
+              notificationsCount: notifications.filter((n) => !n.is_read).length + announcements.length,
+              accessState
             })}
             activeId={tab}
             onSelect={setTab}
             quickSummary={
-              <div className="kav-ent-kpi-strip">
-                <div className="kav-ent-kpi-pill">
-                  <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Zoom Training</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{classes.filter((c) => c.status !== 'CANCELLED').length} Sessions</div>
-                  <div style={{ fontSize: '0.72rem', color: '#38bdf8', marginTop: '0.15rem' }}>Founder-led live training</div>
+              fullPortalUnlocked ? (
+                <div className="kav-ent-kpi-strip">
+                  <div className="kav-ent-kpi-pill">
+                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Zoom Training</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{classes.filter((c) => c.status !== 'CANCELLED').length} Sessions</div>
+                    <div style={{ fontSize: '0.72rem', color: '#38bdf8', marginTop: '0.15rem' }}>Founder-led live training</div>
+                  </div>
+                  <div className="kav-ent-kpi-pill">
+                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Assigned Tasks</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{tasks.filter((t) => t.status !== 'COMPLETED').length} Pending</div>
+                    <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>{tasks.filter((t) => t.status === 'COMPLETED').length} verified completed</div>
+                  </div>
+                  <div className="kav-ent-kpi-pill">
+                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>External Exams</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{externalExams.length} Assigned</div>
+                    <div style={{ fontSize: '0.72rem', color: '#fbbf24', marginTop: '0.15rem' }}>{externalExams.filter((e) => e.status === 'COMPLETED').length} confirmed results</div>
+                  </div>
+                  <div className="kav-ent-kpi-pill">
+                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Client Builds</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{projects.length} Active</div>
+                    <div style={{ fontSize: '0.72rem', color: '#a78bfa', marginTop: '0.15rem' }}>{interviews.length} scheduled IST interviews</div>
+                  </div>
                 </div>
-                <div className="kav-ent-kpi-pill">
-                  <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Assigned Tasks</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{tasks.filter((t) => t.status !== 'COMPLETED').length} Pending</div>
-                  <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>{tasks.filter((t) => t.status === 'COMPLETED').length} verified completed</div>
+              ) : (
+                <div className="kav-ent-card-soft" style={{ borderColor: 'rgba(245, 158, 11, 0.35)' }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <Lock size={14} /> Direct Course &amp; Portal Access Restricted Until Final Selection
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '0.3rem' }}>
+                    Current Stage: <strong>{String(accessState.workflowStage || 'PENDING_REVIEW').replace(/_/g, ' ')}</strong> — Courses, Zoom classes, study materials, and engineering workspaces remain hidden until Administrator approves your application -&gt; confirms your exam -&gt; schedules &amp; completes your live interview -&gt; marks you Selected.
+                  </div>
                 </div>
-                <div className="kav-ent-kpi-pill">
-                  <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>External Exams</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{externalExams.length} Assigned</div>
-                  <div style={{ fontSize: '0.72rem', color: '#fbbf24', marginTop: '0.15rem' }}>{externalExams.filter((e) => e.status === 'COMPLETED').length} confirmed results</div>
-                </div>
-                <div className="kav-ent-kpi-pill">
-                  <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Client Builds</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{projects.length} Active</div>
-                  <div style={{ fontSize: '0.72rem', color: '#a78bfa', marginTop: '0.15rem' }}>{interviews.length} scheduled IST interviews</div>
-                </div>
-              </div>
+              )
             }
           >
             {/* 1. OVERVIEW */}
             {tab === 'overview' && (
+              !fullPortalUnlocked ? (
+                <EnterpriseCard
+                  title="Sequential Onboarding & Access Status"
+                  subtitle="No direct access to courses or workspaces is granted before completing Administrator screening."
+                >
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem' }}>
+                    <div className="kav-ent-card-soft" style={{ borderColor: examUnlocked ? 'rgba(16,185,129,0.4)' : undefined }}>
+                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>1. Admin Shortlist</strong>
+                      <div style={{ fontSize: '0.74rem', color: examUnlocked ? '#6ee7b7' : '#94a3b8', marginTop: '0.25rem' }}>
+                        {examUnlocked ? 'Approved — Exam unlocked' : 'Pending Administrator approval'}
+                      </div>
+                    </div>
+                    <div className="kav-ent-card-soft" style={{ borderColor: accessState.examCompleted ? 'rgba(16,185,129,0.4)' : undefined }}>
+                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>2. Assigned Examination</strong>
+                      <div style={{ fontSize: '0.74rem', color: accessState.examCompleted ? '#6ee7b7' : '#94a3b8', marginTop: '0.25rem' }}>
+                        {accessState.examCompleted ? 'Completed & Confirmed' : examUnlocked ? 'Open My Examinations' : 'Locked until shortlisted'}
+                      </div>
+                    </div>
+                    <div className="kav-ent-card-soft" style={{ borderColor: interviewUnlocked ? 'rgba(56,189,248,0.45)' : undefined }}>
+                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>3. Live Interview (Date + Link)</strong>
+                      <div style={{ fontSize: '0.74rem', color: interviewUnlocked ? '#93c5fd' : '#94a3b8', marginTop: '0.25rem' }}>
+                        {interviewUnlocked ? 'Unlocked — Check My Interviews' : 'Locked until exam shortlisted'}
+                      </div>
+                    </div>
+                    <div className="kav-ent-card-soft">
+                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>4. Selected -&gt; Total Access</strong>
+                      <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '0.25rem' }}>
+                        Courses, Materials &amp; Full Employee Portal unlock upon selection
+                      </div>
+                    </div>
+                  </div>
+                </EnterpriseCard>
+              ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem' }}>
                   <EnterpriseStatCard label="Upcoming Zoom Classes" value={classes.filter((c) => c.status !== 'CANCELLED').length} hint="Click My Training to join" icon={Video} tone="blue" />
@@ -489,6 +571,7 @@ export default function EmployeeDashboard() {
                   </EnterpriseCard>
                 </div>
               </div>
+              )
             )}
 
             {/* 2. MY PROFILE & SETTINGS */}
@@ -626,11 +709,13 @@ export default function EmployeeDashboard() {
                           <div style={{ fontSize: '0.75rem', color: '#93c5fd', marginTop: '0.2rem' }}>{iv.meeting_platform} • Status: {iv.status}</div>
                           {iv.invitation_message && <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '0.2rem' }}>{iv.invitation_message}</div>}
                         </div>
-                        {iv.external_meeting_url && ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) && (
-                          <a href={iv.external_meeting_url} target="_blank" rel="noreferrer" className="kav-ent-btn kav-ent-btn-emerald" style={{ textDecoration: 'none', fontSize: '0.78rem' }}>
-                            <Video size={14} /> Join Interview
-                          </a>
-                        )}
+                        {iv.external_meeting_url && ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) ? (
+                          <button type="button" disabled={saving} onClick={() => handleJoinLiveInterview(iv)} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.78rem' }}>
+                            <Video size={14} /> {saving ? 'Opening...' : 'Join Live Interview'}
+                          </button>
+                        ) : ['SCHEDULED', 'RESCHEDULED'].includes(String(iv.status || '').toUpperCase()) ? (
+                          <EnterpriseBadge tone="amber">Date Shared — Live Link Coming on Interview Date</EnterpriseBadge>
+                        ) : null}
                       </div>
                     ))}
                   </div>
@@ -639,7 +724,11 @@ export default function EmployeeDashboard() {
             )}
 
             {/* 6. MY TRAINING (ZOOM CLASSES & STUDY MATERIALS) */}
-            {tab === 'training' && (
+            {tab === 'training' && (!fullPortalUnlocked ? (
+              <EnterpriseCard title="Training & Courses Locked">
+                <EnterpriseEmptyState icon={Lock} title="Courses Unlock After Selection" description="Complete your examination and live interview selection first." />
+              </EnterpriseCard>
+            ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
                 <EnterpriseCard title="Zoom Live Classes (Founder-Led)" subtitle="Upcoming and past training sessions coordinated by Karthik C.">
                   {classes.length === 0 ? (
@@ -689,10 +778,14 @@ export default function EmployeeDashboard() {
                   )}
                 </EnterpriseCard>
               </div>
-            )}
+            ))}
 
             {/* 7. MY TASKS */}
-            {tab === 'tasks' && (
+            {tab === 'tasks' && (!fullPortalUnlocked ? (
+              <EnterpriseCard title="Tasks Locked">
+                <EnterpriseEmptyState icon={Lock} title="Tasks Unlock After Selection" description="Tasks unlock once Administrator selects you after your live interview." />
+              </EnterpriseCard>
+            ) : (
               <EnterpriseCard title="My Assigned Tasks & Deliverables" subtitle="Update task status, submit project URLs or deliverables, and review Administrator feedback.">
                 {tasks.length === 0 ? (
                   <EnterpriseEmptyState icon={ClipboardList} title="No Assigned Tasks" description="Engineering and training assignments from Administrator appear here." />
@@ -742,7 +835,7 @@ export default function EmployeeDashboard() {
                   </div>
                 )}
               </EnterpriseCard>
-            )}
+            ))}
 
             {/* 8. NOTIFICATIONS & ANNOUNCEMENTS */}
             {tab === 'notifications' && (
@@ -783,8 +876,12 @@ export default function EmployeeDashboard() {
               </div>
             )}
 
-            {/* EXISTING PROJECT ENGINEERING & COMPANY OS TABS (PRESERVED!) */}
-            {tab === 'workspace' && (
+            {/* EXISTING PROJECT ENGINEERING & COMPANY OS TABS (UNLOCKED AFTER SELECTION ONLY!) */}
+            {tab === 'workspace' && (!fullPortalUnlocked ? (
+              <EnterpriseCard title="Project Workspace Locked">
+                <EnterpriseEmptyState icon={Lock} title="Workspace Unlocks After Selection" description="Engineering workspaces unlock once Administrator marks you Selected after your live interview." />
+              </EnterpriseCard>
+            ) : (
               projects.length === 0 ? (
                 <EnterpriseEmptyState icon={Briefcase} title="No Projects Assigned Yet" description="You will be notified when Administrator assigns a client build." />
               ) : (
@@ -890,13 +987,13 @@ export default function EmployeeDashboard() {
                   )}
                 </div>
               )
-            )}
+            ))}
 
-            {tab === 'ai-tasks' && <EmployeeAiTasksPanel currentUserEmail={currentUser.email} />}
-            {tab === 'enterprise-hub' && <EnterpriseEmployeeHub projects={projects} />}
-            {tab === 'department-os' && <EmployeeDepartmentOs />}
+            {fullPortalUnlocked && tab === 'ai-tasks' && <EmployeeAiTasksPanel currentUserEmail={currentUser.email} />}
+            {fullPortalUnlocked && tab === 'enterprise-hub' && <EnterpriseEmployeeHub projects={projects} />}
+            {fullPortalUnlocked && tab === 'department-os' && <EmployeeDepartmentOs />}
 
-            {tab === 'payments' && (
+            {fullPortalUnlocked && tab === 'payments' && (
               <EnterpriseCard title="My Payment Records (30% Policy Share)">
                 {payouts.length === 0 ? (
                   <p style={{ color: '#94a3b8', fontSize: '0.86rem' }}>No payout disbursements recorded yet.</p>

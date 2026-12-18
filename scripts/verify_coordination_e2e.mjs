@@ -152,7 +152,27 @@ async function runTests() {
     const app2Id = sub2.data.application.id;
     check(`Both candidates submitted cleanly (${app1Id}, ${app2Id})`);
 
-    // 3. Admin transitions stage to SHORTLISTED
+    // 3. Before approval/shortlisting: ZERO direct access & admin cannot assign exam early
+    const lockedBefore = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: cand1Cookie });
+    assert.equal(lockedBefore.status, 200);
+    assert.equal(lockedBefore.data.accessState.fullPortalUnlocked, false);
+    assert.equal(lockedBefore.data.externalExams.length, 0);
+    assert.equal(lockedBefore.data.interviews.length, 0);
+    assert.equal(lockedBefore.data.classes.length, 0);
+    assert.equal(lockedBefore.data.tasks.length, 0);
+
+    const earlyExamBlock = await reqJson(baseUrl, '/api/coordination/admin/examinations', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        action: 'CREATE',
+        title: 'Premature Exam',
+        externalUrl: 'https://forms.gle/premature',
+        candidateAppIds: [app1Id]
+      }
+    });
+    assert.equal(earlyExamBlock.status, 403);
+
     const tr1 = await reqJson(baseUrl, `/api/coordination/admin/applications/${app1Id}/stage`, {
       method: 'POST',
       cookie: adminCookie,
@@ -160,7 +180,12 @@ async function runTests() {
     });
     assert.equal(tr1.status, 200);
     assert.equal(tr1.data.stage, 'SHORTLISTED');
-    check('Admin transitioned candidate to SHORTLISTED with audit & email notification');
+    await reqJson(baseUrl, `/api/coordination/admin/applications/${app2Id}/stage`, {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { stage: 'SHORTLISTED', note: 'Shortlisted round 1' }
+    });
+    check('Unapproved access locked (classes/exams/interviews empty) & pre-shortlist exam assignment blocked (403)');
 
     // 4. External Examination creation & Candidate open telemetry (no fake COMPLETED)
     const exCreate = await reqJson(baseUrl, '/api/coordination/admin/examinations', {
@@ -172,15 +197,18 @@ async function runTests() {
         externalUrl: 'https://forms.gle/kavron-screen-test',
         instructions: 'Complete within 45 minutes.',
         deadlineAt: '2026-12-30 18:00 IST',
-        candidateAppIds: [app1Id]
+        candidateAppIds: [app1Id, app2Id]
       }
     });
     assert.equal(exCreate.status, 200);
     const examId = exCreate.data.exam.id;
+    const asg2Id = exCreate.data.assignments?.find((a) => a.candidate_email === 'rohan.verma@example.com')?.id
+      || (await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: cand2Cookie })).data.externalExams[0].id;
 
     const candPortalBefore = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: cand1Cookie });
     assert.equal(candPortalBefore.status, 200);
     assert.equal(candPortalBefore.data.externalExams.length, 1);
+    assert.equal(candPortalBefore.data.classes.length, 0); // Courses remain locked!
     const asgId = candPortalBefore.data.externalExams[0].id;
     assert.equal(candPortalBefore.data.externalExams[0].status, 'ASSIGNED');
 
@@ -191,9 +219,17 @@ async function runTests() {
     });
     assert.equal(exOpen.status, 200);
     assert.equal(exOpen.data.status, 'OPENED'); // Never COMPLETED automatically!
-    check('Opening external examination URL logs OPENED without faking COMPLETED');
 
-    // 5. Interview Approval Gate enforcement (403 before approval)
+    // Premature INTERVIEW_APPROVED before Exam Completed blocked (403)
+    const prematureInt = await reqJson(baseUrl, `/api/coordination/admin/applications/${app1Id}/stage`, {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { stage: 'INTERVIEW_APPROVED', note: 'Before exam done' }
+    });
+    assert.equal(prematureInt.status, 403);
+    check('External exam opened (OPENED only) & interview approval blocked (403) until exam completed');
+
+    // 5. Interview Scheduling Gate enforcement (403 before approval)
     const unapprovedSchedule = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
       method: 'POST',
       cookie: adminCookie,
@@ -208,30 +244,38 @@ async function runTests() {
       }
     });
     assert.equal(unapprovedSchedule.status, 403);
-    check('Interview scheduling strictly blocked (403) until candidate is Interview Approved');
+    check('Interview scheduling strictly blocked (403) until candidate is Exam Completed & Interview Approved');
 
-    // 6. Admin confirms Exam Result -> EXAM_COMPLETED, then approves both for interview
-    const confirmExam = await reqJson(baseUrl, '/api/coordination/admin/examinations', {
+    // 6. Admin confirms Exam Results -> EXAM_COMPLETED, then approves both for interview
+    const confirmExam1 = await reqJson(baseUrl, '/api/coordination/admin/examinations', {
       method: 'POST',
       cookie: adminCookie,
       body: { action: 'RECORD_RESULT', assignmentId: asgId, score: 91, maxScore: 100, resultStatus: 'PASSED', adminRemarks: 'Clean solutions' }
     });
-    assert.equal(confirmExam.status, 200);
+    assert.equal(confirmExam1.status, 200);
+    const confirmExam2 = await reqJson(baseUrl, '/api/coordination/admin/examinations', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { action: 'RECORD_RESULT', assignmentId: asg2Id, score: 84, maxScore: 100, resultStatus: 'PASSED', adminRemarks: 'Passed screening' }
+    });
+    assert.equal(confirmExam2.status, 200);
 
-    await reqJson(baseUrl, `/api/coordination/admin/applications/${app1Id}/stage`, {
+    const ap1 = await reqJson(baseUrl, `/api/coordination/admin/applications/${app1Id}/stage`, {
       method: 'POST',
       cookie: adminCookie,
       body: { stage: 'INTERVIEW_APPROVED', note: 'Passed external screening' }
     });
-    await reqJson(baseUrl, `/api/coordination/admin/applications/${app2Id}/stage`, {
+    assert.equal(ap1.status, 200);
+    const ap2 = await reqJson(baseUrl, `/api/coordination/admin/applications/${app2Id}/stage`, {
       method: 'POST',
       cookie: adminCookie,
-      body: { stage: 'INTERVIEW_APPROVED', note: 'Direct approval' }
+      body: { stage: 'INTERVIEW_APPROVED', note: 'Passed external screening' }
     });
-    check('Admin confirmed external exam result & approved interviews');
+    assert.equal(ap2.status, 200);
+    check('Admin confirmed external exam results & approved live interviews');
 
-    // 7. Schedule Candidate 1 IST slot & test overlapping IST conflict on Candidate 2 (409)
-    const sch1 = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
+    // 7. Date-first IST schedule (no URL yet) -> Publish link -> Candidate clicks Join -> Completed
+    const sch1DateOnly = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
       method: 'POST',
       cookie: adminCookie,
       body: {
@@ -240,13 +284,21 @@ async function runTests() {
         scheduledDate: '2026-12-25',
         scheduledTime: '11:00',
         durationMinutes: 30,
-        meetingPlatform: 'ZOOM',
-        meetingUrl: 'https://zoom.us/j/99887766'
+        meetingPlatform: 'ZOOM'
       }
     });
-    assert.equal(sch1.status, 200);
-    const sched1Id = sch1.data.schedule.id;
+    assert.equal(sch1DateOnly.status, 200);
+    const sched1Id = sch1DateOnly.data.schedule.id;
 
+    // Candidate cannot open live interview before link is published on interview date
+    const preLinkClick = await reqJson(baseUrl, `/api/coordination/candidate/interviews/${sched1Id}/open`, {
+      method: 'POST',
+      cookie: cand1Cookie,
+      body: {}
+    });
+    assert.equal(preLinkClick.status, 400);
+
+    // Overlapping slot 11:15 IST blocked (409)
     const schOverlap = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
       method: 'POST',
       cookie: adminCookie,
@@ -261,9 +313,20 @@ async function runTests() {
       }
     });
     assert.equal(schOverlap.status, 409);
-    check('IST scheduling conflict detection blocked overlapping 11:15 slot with 409');
 
-    // 8. Reschedule, Send Reminder & Save Private 7-Category Evaluation
+    // Admin shares Live Interview link on interview date & reschedules/sends reminder
+    const pubLink = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        action: 'PUBLISH_LINK',
+        scheduleId: sched1Id,
+        meetingPlatform: 'ZOOM',
+        meetingUrl: 'https://zoom.us/j/99887766'
+      }
+    });
+    assert.equal(pubLink.status, 200);
+
     const resched = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
       method: 'POST',
       cookie: adminCookie,
@@ -284,6 +347,21 @@ async function runTests() {
       body: { action: 'SEND_REMINDER', scheduleId: sched1Id }
     });
     assert.equal(rem.status, 200);
+
+    // Candidate clicks Join Live Interview -> marks attended / INTERVIEW_COMPLETED, courses still locked!
+    const joinIv = await reqJson(baseUrl, `/api/coordination/candidate/interviews/${sched1Id}/open`, {
+      method: 'POST',
+      cookie: cand1Cookie,
+      body: {}
+    });
+    assert.equal(joinIv.status, 200);
+    assert.equal(joinIv.data.workflowStage, 'INTERVIEW_COMPLETED');
+    const portalAfterJoin = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: cand1Cookie });
+    assert.equal(portalAfterJoin.data.accessState.fullPortalUnlocked, false);
+    assert.equal(portalAfterJoin.data.classes.length, 0);
+    check('Date-first IST schedule, link sharing, 409 conflict guard, candidate Join -> INTERVIEW_COMPLETED (courses still locked) passed');
+
+    // 8. Private 7-Category Evaluation -> SELECTED
 
     const evalRes = await reqJson(baseUrl, '/api/coordination/admin/evaluations', {
       method: 'POST',
@@ -387,14 +465,18 @@ async function runTests() {
     // 11. Data isolation check + Private Evaluation leak check + Close exam check
     const emp1Portal = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: cand1Cookie });
     assert.equal(emp1Portal.data.user.employeeId, 'EMP-9001');
+    assert.equal(emp1Portal.data.accessState.fullPortalUnlocked, true);
     assert.equal(emp1Portal.data.classes.length, 1);
     assert.equal(emp1Portal.data.tasks.length, 1);
     assert.equal(emp1Portal.data.announcements.length, 1);
     assert.equal(emp1Portal.data.evaluations, undefined); // Private eval NEVER returned to employee!
 
     const emp2Portal = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: cand2Cookie });
+    assert.equal(emp2Portal.data.accessState.fullPortalUnlocked, false);
+    assert.equal(emp2Portal.data.classes.length, 0); // Unselected Candidate 2 cannot view Courses/Zoom classes!
+    assert.equal(emp2Portal.data.announcements.length, 0);
     assert.equal(emp2Portal.data.tasks.length, 0); // Ananya's private task isolated from Rohan!
-    assert.equal(emp2Portal.data.externalExams.length, 0);
+    assert.equal(emp2Portal.data.externalExams.length, 1); // Only sees his own confirmed exam
 
     await reqJson(baseUrl, '/api/coordination/admin/examinations', {
       method: 'POST',

@@ -17,6 +17,7 @@ import {
   adminSavePrivateEvaluation,
   adminTransitionCandidateStage,
   candidateOpenExternalExam,
+  candidateOpenLiveInterview,
   employeeUpdateTask,
   getAdminCoordinationOverview,
   getEmployeeCoordinationPortal,
@@ -263,13 +264,19 @@ export async function handleCoordinationRequest({
 
   // Candidate & Employee portal routes (strictly scoped to session.email inside DB layer)
   if (pathname === '/api/coordination/employee/portal' && method === 'GET') {
-    const portal = getEmployeeCoordinationPortal(session, dbPath);
+    const portal = getEmployeeCoordinationPortal(session, dbPath, env);
     return sendJson(res, portal.ok ? 200 : (portal.status || 400), { success: portal.ok, ...portal }), true;
   }
 
   const examOpenMatch = pathname.match(/^\/api\/coordination\/candidate\/examinations\/([^/]+)\/open$/);
   if (examOpenMatch && method === 'POST') {
     const opened = candidateOpenExternalExam(session, decodeURIComponent(examOpenMatch[1]), dbPath);
+    return sendJson(res, opened.ok ? 200 : (opened.status || 400), { success: opened.ok, ...opened }), true;
+  }
+
+  const interviewOpenMatch = pathname.match(/^\/api\/coordination\/candidate\/interviews\/([^/]+)\/open$/);
+  if (interviewOpenMatch && method === 'POST') {
+    const opened = candidateOpenLiveInterview(session, decodeURIComponent(interviewOpenMatch[1]), dbPath);
     return sendJson(res, opened.ok ? 200 : (opened.status || 400), { success: opened.ok, ...opened }), true;
   }
 
