@@ -220,16 +220,16 @@ async function runTests() {
     assert.equal(exOpen.status, 200);
     assert.equal(exOpen.data.status, 'OPENED'); // Never COMPLETED automatically!
 
-    // Direct INTERVIEW_APPROVED without mandatory exam succeeds (Founder grants 1-time interview directly)
-    const directIntApp = await reqJson(baseUrl, `/api/coordination/admin/applications/${app2Id}/stage`, {
+    // Premature INTERVIEW_APPROVED before browser Exam Completed blocked (403)
+    const prematureInt = await reqJson(baseUrl, `/api/coordination/admin/applications/${app1Id}/stage`, {
       method: 'POST',
       cookie: adminCookie,
-      body: { stage: 'INTERVIEW_APPROVED', note: 'Direct 1-time interview access granted' }
+      body: { stage: 'INTERVIEW_APPROVED', note: 'Before browser exam completed' }
     });
-    assert.equal(directIntApp.status, 200);
-    check('External exam opened (OPENED only) & direct 1-time interview approval works without exam barrier');
+    assert.equal(prematureInt.status, 403);
+    check('External exam opened (OPENED only) & interview approval blocked (403) until browser exam passed');
 
-    // 5. Interview Scheduling Gate enforcement (403 for app1 before INTERVIEW_APPROVED)
+    // 5. Interview Scheduling Gate enforcement (403 for app1 before exam passed + interview approved)
     const unapprovedSchedule = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
       method: 'POST',
       cookie: adminCookie,
@@ -239,14 +239,14 @@ async function runTests() {
         scheduledDate: '2026-12-25',
         scheduledTime: '11:00',
         durationMinutes: 30,
-        meetingPlatform: 'ZOOM',
-        meetingUrl: 'https://zoom.us/j/123456789'
+        meetingPlatform: 'GOOGLE_MEET',
+        meetingUrl: 'https://meet.google.com/abc-defg-hij'
       }
     });
     assert.equal(unapprovedSchedule.status, 403);
-    check('Interview scheduling strictly blocked (403) until candidate has Interview Access approved');
+    check('Interview scheduling strictly blocked (403) until candidate passes browser exam and is Interview Approved');
 
-    // 6. Admin confirms Exam Results -> EXAM_COMPLETED, then approves app1 for interview
+    // 6. Admin confirms Exam Results -> EXAM_COMPLETED, then approves both for Google Meet / Zoom interview
     const confirmExam1 = await reqJson(baseUrl, '/api/coordination/admin/examinations', {
       method: 'POST',
       cookie: adminCookie,
@@ -263,10 +263,16 @@ async function runTests() {
     const ap1 = await reqJson(baseUrl, `/api/coordination/admin/applications/${app1Id}/stage`, {
       method: 'POST',
       cookie: adminCookie,
-      body: { stage: 'INTERVIEW_APPROVED', note: 'Passed external screening' }
+      body: { stage: 'INTERVIEW_APPROVED', note: 'Passed browser exam — shortlist for Google Meet' }
     });
     assert.equal(ap1.status, 200);
-    check('Admin confirmed external exam results & approved live interview for candidate 1');
+    const ap2 = await reqJson(baseUrl, `/api/coordination/admin/applications/${app2Id}/stage`, {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { stage: 'INTERVIEW_APPROVED', note: 'Passed browser exam — shortlist for Google Meet' }
+    });
+    assert.equal(ap2.status, 200);
+    check('Admin confirmed browser exam results & shortlisted exam passers for Google Meet / Zoom interviews');
 
     // 7. Date-first IST schedule (no URL yet) -> Publish link -> Candidate clicks Join -> Completed
     const sch1DateOnly = await reqJson(baseUrl, '/api/coordination/admin/interviews', {
@@ -514,10 +520,15 @@ async function runTests() {
     });
     assert.equal(pushTrain.status, 200);
     assert.equal(pushTrain.data.workflowStage, 'TRAINING');
+    assert.equal(pushTrain.data.trainingEnrollment.seat_number, 1);
+    assert.equal(pushTrain.data.trainingEnrollment.fee_amount_inr, 0);
 
     const traineePortal = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: cand2Cookie });
+    assert.equal(traineePortal.data.portalType, 'TRAINING_EMPLOYEE');
     assert.equal(traineePortal.data.accessState.trainingUnlocked, true);
     assert.equal(traineePortal.data.accessState.workUnlocked, false);
+    assert.equal(traineePortal.data.trainingPolicy.freeSlotsLimit, 20);
+    assert.equal(traineePortal.data.trainingPolicy.postLimitFeeInr, 3000);
     assert.equal(traineePortal.data.tasks.length, 0); // Work & tasks remain locked in Training!
 
     // Client ₹1 Project Selection -> UTR -> Verify -> Repo URL -> Employee Daily Update -> Admin Edit

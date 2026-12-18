@@ -15,10 +15,10 @@ export function ensureTrainingAcademySchema(dbPath = null) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS training_settings (
       id TEXT PRIMARY KEY,
-      free_slots_limit INTEGER NOT NULL DEFAULT 10,
-      post_limit_fee_inr INTEGER NOT NULL DEFAULT 0,
-      fee_collection_enabled INTEGER NOT NULL DEFAULT 0,
-      batch_label TEXT NOT NULL DEFAULT 'Founding Batch 1 (First 10 Employees Free ₹0)',
+      free_slots_limit INTEGER NOT NULL DEFAULT 20,
+      post_limit_fee_inr INTEGER NOT NULL DEFAULT 3000,
+      fee_collection_enabled INTEGER NOT NULL DEFAULT 1,
+      batch_label TEXT NOT NULL DEFAULT 'Founding Batch (First 20 Members Free ₹0 • After 20: ₹3,000/mo)',
       updated_by TEXT NOT NULL DEFAULT 'SYSTEM',
       updated_at TEXT NOT NULL
     );
@@ -144,7 +144,17 @@ export function ensureTrainingAcademySchema(dbPath = null) {
   const now = new Date().toISOString();
   db.prepare(`
     INSERT OR IGNORE INTO training_settings (id, free_slots_limit, post_limit_fee_inr, fee_collection_enabled, batch_label, updated_by, updated_at)
-    VALUES ('GLOBAL', 10, 0, 0, 'Founding Batch 1 (First 10 Employees Free ₹0)', 'SYSTEM', ?)
+    VALUES ('GLOBAL', 20, 3000, 1, 'Founding Batch (First 20 Members Free ₹0 • After 20: ₹3,000/mo)', 'SYSTEM', ?)
+  `).run(now);
+  // Upgrade legacy initial default (10 / 0) to Founder rule: First 20 Free ₹0, After 20 ₹3000/mo
+  db.prepare(`
+    UPDATE training_settings
+    SET free_slots_limit = 20,
+        post_limit_fee_inr = 3000,
+        fee_collection_enabled = 1,
+        batch_label = 'Founding Batch (First 20 Members Free ₹0 • After 20: ₹3,000/mo)',
+        updated_at = ?
+    WHERE id = 'GLOBAL' AND free_slots_limit = 10 AND post_limit_fee_inr = 0 AND fee_collection_enabled = 0 AND updated_by = 'SYSTEM'
   `).run(now);
 
   const alterStmts = [
@@ -188,8 +198,8 @@ export function getTrainingPolicySummary(dbPath = null) {
   const db = ensureTrainingAcademySchema(dbPath);
   const settings = db.prepare(`SELECT * FROM training_settings WHERE id = 'GLOBAL'`).get();
   const enrolledCount = Number(db.prepare(`SELECT COUNT(*) as c FROM training_enrollments`).get()?.c || 0);
-  const freeSeatsUsed = Number(db.prepare(`SELECT COUNT(*) as c FROM training_enrollments WHERE fee_tier = 'FREE_FIRST_10'`).get()?.c || 0);
-  const freeLimit = Number(settings?.free_slots_limit || 10);
+  const freeSeatsUsed = Number(db.prepare(`SELECT COUNT(*) as c FROM training_enrollments WHERE fee_tier IN ('FREE_FIRST_20', 'FREE_FIRST_10')`).get()?.c || 0);
+  const freeLimit = Number(settings?.free_slots_limit || 20);
   const freeSeatsRemaining = Math.max(0, freeLimit - freeSeatsUsed);
 
   return {
@@ -197,12 +207,12 @@ export function getTrainingPolicySummary(dbPath = null) {
     freeSeatsUsed,
     freeSeatsRemaining,
     totalEnrolled: enrolledCount,
-    postLimitFeeInr: Number(settings?.post_limit_fee_inr || 0),
-    feeCollectionEnabled: Boolean(settings?.fee_collection_enabled),
-    batchLabel: settings?.batch_label || 'Founding Batch 1 (First 10 Employees Free ₹0)',
+    postLimitFeeInr: Number(settings?.post_limit_fee_inr ?? 3000),
+    feeCollectionEnabled: Boolean(settings?.fee_collection_enabled ?? 1),
+    batchLabel: settings?.batch_label || 'Founding Batch (First 20 Members Free ₹0 • After 20: ₹3,000/mo)',
     currentNewJoinerFeeInr: freeSeatsRemaining > 0
       ? 0
-      : (settings?.fee_collection_enabled ? Number(settings?.post_limit_fee_inr || 0) : 0),
+      : (settings?.fee_collection_enabled ? Number(settings?.post_limit_fee_inr ?? 3000) : 0),
     updatedAt: settings?.updated_at || ''
   };
 }
@@ -557,7 +567,7 @@ export function adminDecideEmployeeTraining(session, payload = {}, dbPath = null
 
     const existingEnroll = db.prepare(`SELECT * FROM training_enrollments WHERE LOWER(employee_email) = ?`).get(email);
     const settings = db.prepare(`SELECT * FROM training_settings WHERE id = 'GLOBAL'`).get();
-    const freeLimit = Number(settings?.free_slots_limit || 10);
+    const freeLimit = Number(settings?.free_slots_limit || 20);
 
     if (existingEnroll) {
       db.prepare(`
@@ -568,10 +578,10 @@ export function adminDecideEmployeeTraining(session, payload = {}, dbPath = null
       enrollment = db.prepare(`SELECT * FROM training_enrollments WHERE id = ?`).get(existingEnroll.id);
     } else {
       const nextSeat = Number(db.prepare(`SELECT COALESCE(MAX(seat_number), 0) as m FROM training_enrollments`).get()?.m || 0) + 1;
-      const isFreeFirst10 = nextSeat <= freeLimit;
-      const feeTier = isFreeFirst10 ? 'FREE_FIRST_10' : (settings?.fee_collection_enabled && Number(settings?.post_limit_fee_inr || 0) > 0 ? 'PAID_BATCH' : 'FREE_NO_FEE_SET');
-      const feeAmountInr = isFreeFirst10 ? 0 : (settings?.fee_collection_enabled ? Number(settings?.post_limit_fee_inr || 0) : 0);
-      const feeStatus = isFreeFirst10 ? 'FREE_WAIVED' : (feeAmountInr > 0 ? 'FEE_CONFIGURED_BY_ADMIN' : 'FREE_WAIVED');
+      const isFreeFounding = nextSeat <= freeLimit;
+      const feeTier = isFreeFounding ? 'FREE_FIRST_20' : (settings?.fee_collection_enabled && Number(settings?.post_limit_fee_inr || 0) > 0 ? 'PAID_BATCH' : 'FREE_NO_FEE_SET');
+      const feeAmountInr = isFreeFounding ? 0 : (settings?.fee_collection_enabled ? Number(settings?.post_limit_fee_inr || 0) : 0);
+      const feeStatus = isFreeFounding ? 'FREE_WAIVED' : (feeAmountInr > 0 ? 'MONTHLY_3000_DUE' : 'FREE_WAIVED');
 
       const empRow = db.prepare(`SELECT id, worker_id FROM users WHERE LOWER(email) = ?`).get(email);
       const enrollId = uid('TRN');
@@ -1299,9 +1309,10 @@ export function adminManageEmployeeAccount(session, userIdOrEmail, payload = {},
       db.prepare(`UPDATE training_enrollments SET assigned_track = ?, updated_at = ? WHERE id = ?`).run(track, now, existingEnroll.id);
     } else {
       const settings = db.prepare(`SELECT * FROM training_settings WHERE id = 'GLOBAL'`).get();
-      const freeLimit = Number(settings?.free_slots_limit || 10);
+      const freeLimit = Number(settings?.free_slots_limit || 20);
       const nextSeat = Number(db.prepare(`SELECT COALESCE(MAX(seat_number), 0) as m FROM training_enrollments`).get()?.m || 0) + 1;
       const isFree = nextSeat <= freeLimit;
+      const paidFee = settings?.fee_collection_enabled ? Number(settings?.post_limit_fee_inr || 3000) : 0;
       db.prepare(`
         INSERT INTO training_enrollments (
           id, user_id, employee_email, employee_name, employee_id, seat_number, assigned_track,
@@ -1309,7 +1320,10 @@ export function adminManageEmployeeAccount(session, userIdOrEmail, payload = {},
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         uid('TRN'), userRow.id, email, userRow.name, userRow.worker_id || '', nextSeat, track,
-        isFree ? 'FREE_FIRST_10' : 'FREE_NO_FEE_SET', 0, 'FREE_WAIVED', session.email, now, now
+        isFree ? 'FREE_FIRST_20' : (paidFee > 0 ? 'PAID_BATCH' : 'FREE_NO_FEE_SET'),
+        isFree ? 0 : paidFee,
+        isFree ? 'FREE_WAIVED' : (paidFee > 0 ? 'MONTHLY_3000_DUE' : 'FREE_WAIVED'),
+        session.email, now, now
       );
     }
     logAudit(db, session.email, 'ADMIN_ASSIGN_TRAINING_TRACK', `${email} -> ${track}`);

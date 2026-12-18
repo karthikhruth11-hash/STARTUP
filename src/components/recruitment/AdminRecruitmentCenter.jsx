@@ -100,9 +100,9 @@ export default function AdminRecruitmentCenter() {
     scheduledDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
     scheduledTime: '11:00',
     durationMinutes: 30,
-    meetingPlatform: 'ZOOM',
+    meetingPlatform: 'GOOGLE_MEET',
     meetingUrl: '',
-    invitationMessage: 'Join via Zoom/Google Meet 5 minutes before scheduled IST slot.'
+    invitationMessage: 'Join via Google Meet / Zoom 5 minutes before scheduled IST slot.'
   });
 
   // 7-Category Private Interview Evaluation
@@ -515,11 +515,11 @@ export default function AdminRecruitmentCenter() {
                     onChange={(e) => setStageNote(e.target.value)}
                   />
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
-                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'INTERVIEW_APPROVED')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.73rem' }}>
-                      1. Approve &amp; Grant 1-Time Interview Access
-                    </button>
                     <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SHORTLISTED')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.73rem' }}>
-                      Optional: Assign Exam Link
+                      1. Shortlist &amp; Send Browser Exam
+                    </button>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'INTERVIEW_APPROVED')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.73rem' }}>
+                      2. Approve Exam Passer for Google Meet / Zoom Interview
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
@@ -535,11 +535,11 @@ export default function AdminRecruitmentCenter() {
                   </div>
                 </div>
 
-                {/* Founder Post-Interview 3-Way Decision: Direct Employ | Push to Training | Promote to Work | Reject */}
+                {/* Founder Post-Interview 2-Portal Decision: Direct Employee Portal | Training Employee Portal (First 20 Free -> ₹3000/mo) */}
                 {['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'TRAINING', 'SELECTED'].includes(selectedApp.workflowStage) && (
                   <div className="kav-ent-card-soft" style={{ borderColor: 'rgba(16, 185, 129, 0.35)' }}>
                     <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#6ee7b7', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <UserCheck size={15} /> Founder Decision After Interview (Direct Work vs Training vs Reject)
+                      <UserCheck size={15} /> Founder Portal Assignment After Interview (Direct Employee vs Training Employee)
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.55rem' }}>
                       <EnterpriseField label="Employee ID (optional auto)">
@@ -564,7 +564,7 @@ export default function AdminRecruitmentCenter() {
                           className="kav-ent-btn kav-ent-btn-emerald"
                           style={{ fontSize: '0.78rem' }}
                         >
-                          <UserCheck size={14} /> Promote Trainee to Work (Full Access)
+                          <UserCheck size={14} /> Promote Trainee to Direct Employee Portal
                         </button>
                       ) : (
                         <>
@@ -575,7 +575,7 @@ export default function AdminRecruitmentCenter() {
                             className="kav-ent-btn kav-ent-btn-emerald"
                             style={{ fontSize: '0.78rem' }}
                           >
-                            <UserCheck size={14} /> Accept Directly to Work (Skip Training)
+                            <UserCheck size={14} /> Direct Employee Portal (Assign Work Immediately)
                           </button>
                           <button
                             disabled={busy}
@@ -584,7 +584,7 @@ export default function AdminRecruitmentCenter() {
                             className="kav-ent-btn kav-ent-btn-primary"
                             style={{ fontSize: '0.78rem' }}
                           >
-                            Push to Training (Zoom &amp; Materials Only)
+                            Training Employee Portal (First 20 Free ₹0 • ₹3,000/mo after 20)
                           </button>
                         </>
                       )}

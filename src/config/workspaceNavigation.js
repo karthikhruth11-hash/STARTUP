@@ -322,146 +322,169 @@ export function getEmployeeNavigationGroups(counts = {}) {
     notificationsCount = 0,
     accessState = null
   } = counts;
-  const fullPortalUnlocked = accessState ? Boolean(accessState.workUnlocked ?? accessState.fullPortalUnlocked) : true;
-  const trainingUnlocked = accessState ? Boolean(accessState.trainingUnlocked || accessState.workUnlocked || accessState.fullPortalUnlocked) : true;
-  const examUnlocked = accessState ? Boolean(accessState.applicationApprovedForExam || fullPortalUnlocked) : true;
-  const interviewUnlocked = accessState ? Boolean(accessState.interviewAccessUnlocked || fullPortalUnlocked) : true;
+  const workUnlocked = accessState ? Boolean(accessState.workUnlocked ?? accessState.fullPortalUnlocked) : false;
+  const trainingUnlocked = accessState ? Boolean(accessState.trainingUnlocked && !workUnlocked) : false;
+  const examUnlocked = accessState ? Boolean(accessState.applicationApprovedForExam && !workUnlocked && !trainingUnlocked) : false;
+  const interviewUnlocked = accessState ? Boolean(accessState.interviewAccessUnlocked && !workUnlocked && !trainingUnlocked) : false;
 
-  const coreItems = [
-    {
-      id: 'overview',
-      label: 'Overview',
-      shortDesc: fullPortalUnlocked
-        ? 'Welcome cockpit showing Employee ID, department, designation, assigned projects, and daily work updates.'
-        : trainingUnlocked
-          ? 'Training Mode active — attend live Zoom classes and study materials. Full project work unlocks once Founder promotes you.'
-          : 'Application submitted. Direct access stays locked until Administrator approves your profile and grants a 1-time interview link.',
-      steps: fullPortalUnlocked
-        ? ['Post today’s daily update for assigned client projects', 'Review assigned tasks & company announcements']
-        : trainingUnlocked
-          ? ['Open My Training to join Founder Zoom sessions & read materials', 'Wait for Promote to Work approval after training']
-          : ['Await Administrator approval -> Receive 1-time Interview link -> Direct Work, Training, or Decision']
-    },
-    {
-      id: 'profile',
-      label: 'My Profile',
-      shortDesc: 'Personal details, educational qualifications, technical skills, uploaded resume, and account settings.',
-      steps: ['Keep mobile, skills, and portfolio links current', 'Update password or sign out securely']
-    },
-    {
-      id: 'application',
-      label: 'My Application',
-      shortDesc: 'Original application status and Administrator decision timeline.',
-      steps: ['Track approval, 1-time interview, and decision milestones']
-    },
-    ...(interviewUnlocked ? [{
-      id: 'interviews',
-      label: '1-Time Live Interview',
-      badge: interviewsCount > 0 ? String(interviewsCount) : null,
-      badgeTone: 'blue',
-      shortDesc: 'Scheduled IST interview details & single-use Join Interview link.',
-      steps: ['Check scheduled IST date & time', 'Use your 1-time interview link carefully']
-    }] : []),
-    ...(examUnlocked ? [{
-      id: 'examinations',
-      label: 'My Examinations',
-      badge: examsCount > 0 ? String(examsCount) : null,
-      badgeTone: 'amber',
-      shortDesc: 'Optional assigned external examination links & confirmed results.',
-      steps: ['Open external examination URL when assigned']
-    }] : []),
-    ...(trainingUnlocked ? [
+  // Type 1: Direct Employee Portal (Assigned Client Work, Daily Updates, Tasks, Payouts)
+  if (workUnlocked) {
+    return [
       {
-        id: 'training',
-        label: 'My Training (Zoom & Materials)',
-        badge: classesCount > 0 ? `${classesCount} Classes` : null,
-        badgeTone: 'emerald',
-        shortDesc: 'Live Zoom classes taught by Karthik C. and shared study materials.',
-        steps: ['Join upcoming Zoom sessions on time', 'Download assigned learning resources']
+        id: 'emp-direct-portal',
+        title: 'Direct Employee Portal',
+        domain: 'delivery',
+        items: [
+          {
+            id: 'overview',
+            label: 'Overview (Direct Work)',
+            shortDesc: 'Welcome to your Direct Employee Portal. View projects assigned from Admin, post daily updates, and submit deliverables.',
+            steps: ['Select an assigned client project', 'Submit daily progress updates so clients see live changes']
+          },
+          {
+            id: 'daily-work',
+            label: 'Assigned Projects & Daily Updates',
+            badge: projectsCount > 0 ? String(projectsCount) : null,
+            badgeTone: 'blue',
+            shortDesc: 'View client projects assigned by Admin based on your skills and post daily progress updates.',
+            steps: ['Open assigned project & GitHub repo', 'Post what you completed today']
+          },
+          {
+            id: 'tasks',
+            label: 'My Assigned Tasks',
+            badge: tasksCount > 0 ? String(tasksCount) : null,
+            badgeTone: 'amber',
+            shortDesc: 'Assigned development tasks, deadlines, and deliverable URLs.',
+            steps: ['Mark task In Progress -> Submitted', 'Attach live preview or GitHub link']
+          },
+          {
+            id: 'workspace',
+            label: 'Project Delivery & Chat',
+            badge: projectsCount > 0 ? String(projectsCount) : null,
+            badgeTone: 'neutral',
+            shortDesc: 'Coordinate deliverables and communicate directly with Founder Karthik C.',
+            steps: ['Review admin instructions', 'Upload completed build links']
+          },
+          {
+            id: 'payments',
+            label: 'My 30% Payouts',
+            badge: String(payoutsCount),
+            badgeTone: 'emerald',
+            shortDesc: 'Track verified 30% developer payout shares for completed work.',
+            steps: ['Inspect approved payouts and UTR references']
+          },
+          {
+            id: 'notifications',
+            label: 'Notifications',
+            badge: notificationsCount > 0 ? String(notificationsCount) : null,
+            badgeTone: notificationsCount > 0 ? 'rose' : 'neutral',
+            shortDesc: 'New project assignments, announcements, and admin feedback.',
+            steps: ['Stay updated on new assignments']
+          },
+          {
+            id: 'profile',
+            label: 'My Profile & Resume',
+            shortDesc: 'Your verified career profile, skills, and account security.',
+            steps: ['Keep your skills and contact details up to date']
+          }
+        ]
       }
-    ] : []),
-    ...(fullPortalUnlocked ? [
-      {
-        id: 'daily-work',
-        label: 'Daily Project Updates',
-        badge: projectsCount > 0 ? String(projectsCount) : null,
-        badgeTone: 'blue',
-        shortDesc: 'Submit daily progress updates ("what I completed today") for your assigned client projects.',
-        steps: ['Select your assigned client project', 'Write today’s progress summary & notify client']
-      },
-      {
-        id: 'tasks',
-        label: 'My Tasks',
-        badge: tasksCount > 0 ? String(tasksCount) : null,
-        badgeTone: 'amber',
-        shortDesc: 'Assigned project tasks, deadlines, and deliverable submissions.',
-        steps: ['Update task status & submit deliverable URLs']
-      }
-    ] : []),
-    {
-      id: 'notifications',
-      label: 'Notifications',
-      badge: notificationsCount > 0 ? String(notificationsCount) : null,
-      badgeTone: notificationsCount > 0 ? 'rose' : 'neutral',
-      shortDesc: 'Application updates, external exams, IST interview changes, training invites, tasks & company announcements.',
-      steps: ['Stay updated on new announcements', 'Check training or interview schedule changes']
-    }
-  ];
-
-  const groups = [
-    {
-      id: 'emp-portal-core',
-      title: '1. Employee Portal & Coordination',
-      domain: 'people',
-      items: coreItems
-    }
-  ];
-
-  if (fullPortalUnlocked) {
-    groups.push({
-      id: 'emp-engineering',
-      title: '2. Project Delivery & Company OS',
-      domain: 'delivery',
-      items: [
-        {
-          id: 'workspace',
-          label: 'Assigned Projects & Chat',
-          badge: String(projectsCount),
-          badgeTone: 'neutral',
-          shortDesc: 'View assigned client briefs (with client PII safely isolated), submit build deliverables, update tasks, and message Admin privately.',
-          steps: ['Select your assigned project', 'Update task stages and upload build URLs or artifacts']
-        },
-        {
-          id: 'ai-tasks',
-          label: 'AI Studio Assigned Tasks',
-          shortDesc: 'Deliver specialized AI Studio client service requests assigned to your queue.',
-          steps: ['Inspect AI brief & inputs', 'Submit completed AI output for admin QA']
-        },
-        {
-          id: 'enterprise-hub',
-          label: 'AI Code Guard, Tasks & Attendance',
-          shortDesc: 'Clock in/out attendance, submit leave requests, inspect tasks, and run isolated static AI security code scans before pushing.',
-          steps: ['Check In at shift start', 'Paste code snippets to scan for XSS/SQLi/leaked keys']
-        },
-        {
-          id: 'department-os',
-          label: 'Depts, HR, OKRs & AI Agents',
-          shortDesc: 'Track quarterly OKR progress, submit expense claims, collaborate in department meetings, manage CRM leads & run permitted AI agents.',
-          steps: ['Update OKR progress (+25%)', 'Submit verified expense receipts or query approved AI Agents']
-        },
-        {
-          id: 'payments',
-          label: 'My 30% Share Payouts',
-          badge: String(payoutsCount),
-          badgeTone: 'neutral',
-          shortDesc: 'Transparent ledger of all 30% developer share disbursements and UTR transaction references.',
-          steps: ['Verify completed project share amounts', 'Track bank transfer reference numbers']
-        }
-      ]
-    });
+    ];
   }
 
-  return groups;
+  // Type 2: Training Employee Portal (First 20 Free ₹0 -> ₹3,000/month after 20; Founder-led Zoom & Materials)
+  if (trainingUnlocked) {
+    return [
+      {
+        id: 'emp-training-portal',
+        title: 'Training Employee Portal (Founder-Led)',
+        domain: 'people',
+        items: [
+          {
+            id: 'overview',
+            label: 'Overview (Seat & Batch Policy)',
+            shortDesc: 'Welcome to KAVRON Training Portal. First 20 members train for ₹0 (free); members after 20 pay ₹3,000/month. Taught personally by Karthik C.',
+            steps: ['Check your assigned batch seat number & fee tier', 'Join live Zoom sessions & complete frontend/backend study sources']
+          },
+          {
+            id: 'training',
+            label: 'Zoom Classes & Study Materials',
+            badge: classesCount > 0 ? `${classesCount} Classes` : null,
+            badgeTone: 'emerald',
+            shortDesc: 'Join live Zoom classes taught personally by Founder Karthik C. and study full-stack frontend & backend materials.',
+            steps: ['Join upcoming Zoom sessions on schedule', 'Study shared repositories, PDFs & coding assignments']
+          },
+          {
+            id: 'notifications',
+            label: 'Notifications',
+            badge: notificationsCount > 0 ? String(notificationsCount) : null,
+            badgeTone: notificationsCount > 0 ? 'rose' : 'neutral',
+            shortDesc: 'Class schedules, study resource uploads, and promotion updates.',
+            steps: ['Watch for live class notices']
+          },
+          {
+            id: 'profile',
+            label: 'My Profile',
+            shortDesc: 'Your verified profile details and password settings.',
+            steps: ['Keep contact info current']
+          }
+        ]
+      }
+    ];
+  }
+
+  // Onboarding Stages (Common Registration -> Browser Exam -> Google Meet / Zoom Interview)
+  return [
+    {
+      id: 'emp-portal-core',
+      title: 'Employee Onboarding & Selection',
+      domain: 'people',
+      items: [
+        {
+          id: 'overview',
+          label: 'Overview (Selection Stage)',
+          shortDesc: 'Common Employee Registration -> Browser Examination -> Google Meet / Zoom Interview -> Direct Work Portal or Training Portal.',
+          steps: ['Await Administrator review of your resume & details', 'Write the browser exam when shortlisted, then join your Google Meet / Zoom interview']
+        },
+        {
+          id: 'application',
+          label: 'Common Application & Resume',
+          shortDesc: 'Your submitted registration details, resume, and reasons for joining KAVRON.',
+          steps: ['Review submitted details & application timeline']
+        },
+        ...(examUnlocked ? [{
+          id: 'examinations',
+          label: 'Browser Examination Link',
+          badge: examsCount > 0 ? String(examsCount) : null,
+          badgeTone: 'amber',
+          shortDesc: 'Open the external examination portal website assigned by Administrator in your browser and complete the test.',
+          steps: ['Click Open External Examination to take the test in your browser', 'Administrator confirms passers & shortlists for Google Meet interview']
+        }] : []),
+        ...(interviewUnlocked ? [{
+          id: 'interviews',
+          label: 'Google Meet / Zoom Interview',
+          badge: interviewsCount > 0 ? String(interviewsCount) : null,
+          badgeTone: 'blue',
+          shortDesc: 'Your scheduled Google Meet / Zoom interview date and single-use meeting link.',
+          steps: ['Join Google Meet / Zoom at the scheduled IST time', 'After interview, Founder assigns Direct Employee Portal or Training Employee Portal']
+        }] : []),
+        {
+          id: 'notifications',
+          label: 'Notifications',
+          badge: notificationsCount > 0 ? String(notificationsCount) : null,
+          badgeTone: notificationsCount > 0 ? 'rose' : 'neutral',
+          shortDesc: 'Shortlisting updates, exam instructions, and Google Meet links.',
+          steps: ['Check messages from Founder Karthik C.']
+        },
+        {
+          id: 'profile',
+          label: 'My Profile',
+          shortDesc: 'Personal account & security settings.',
+          steps: ['Update contact details or password']
+        }
+      ]
+    }
+  ];
 }
 
 /**

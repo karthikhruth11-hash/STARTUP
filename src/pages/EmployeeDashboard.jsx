@@ -139,16 +139,16 @@ export default function EmployeeDashboard() {
   }, [loadWorkspace]);
 
   const roleUpper = String(currentUser?.role || '').toUpperCase();
-  if (!currentUser || (roleUpper !== 'EMPLOYEE' && roleUpper !== 'ADMIN')) {
+  if (!currentUser) {
     return (
       <div style={{ paddingTop: '6rem', paddingBottom: '8rem', color: '#fff', textAlign: 'center' }}>
-        <div className="kav-ent-card" style={{ maxWidth: '460px', margin: '0 auto', borderColor: 'rgba(239,68,68,0.4)' }}>
-          <Lock size={34} color="#ef4444" style={{ margin: '0 auto 1rem auto' }} />
-          <h3>Employee Access Required</h3>
+        <div className="kav-ent-card" style={{ maxWidth: '460px', margin: '0 auto', borderColor: 'rgba(56,189,248,0.35)' }}>
+          <Lock size={34} color="#38bdf8" style={{ margin: '0 auto 1rem auto' }} />
+          <h3>Employee Portal Sign In</h3>
           <p style={{ color: '#94a3b8', fontSize: '0.88rem', marginBottom: '1.5rem' }}>
-            Sign in with your approved KAVRON employee account to access interviews, Zoom classes, external exams, tasks, and workspaces.
+            Sign in with your KARVAN employee or candidate account to view registration status, browser exams, Google Meet interviews, Training Portal, or Direct Employee Portal.
           </p>
-          <button type="button" onClick={() => navigateTo('login')} className="kav-ent-btn kav-ent-btn-primary">Go to Sign In</button>
+          <button type="button" onClick={() => navigateTo('worker-auth')} className="kav-ent-btn kav-ent-btn-primary">Sign In to Employee Portal</button>
         </div>
       </div>
     );
@@ -156,6 +156,8 @@ export default function EmployeeDashboard() {
 
   const profile = portal?.profile || {};
   const coordUser = coord?.user || {};
+  const trainingEnrollment = coord?.trainingEnrollment || null;
+  const trainingPolicy = coord?.trainingPolicy || { freeSlotsLimit: 20, freeSeatsUsed: 0, freeSeatsRemaining: 20, postLimitFeeInr: 3000 };
   const accessState = coord?.accessState || portal?.accessState || {
     fullPortalUnlocked: roleUpper === 'ADMIN',
     trainingUnlocked: roleUpper === 'ADMIN',
@@ -165,7 +167,7 @@ export default function EmployeeDashboard() {
   };
   const workUnlocked = Boolean(accessState.workUnlocked ?? accessState.fullPortalUnlocked);
   const fullPortalUnlocked = workUnlocked;
-  const trainingUnlocked = Boolean(accessState.trainingUnlocked || workUnlocked);
+  const trainingUnlocked = Boolean(accessState.trainingUnlocked && !workUnlocked);
   const examUnlocked = Boolean(accessState.applicationApprovedForExam || workUnlocked);
   const interviewUnlocked = Boolean(accessState.interviewAccessUnlocked || workUnlocked);
 
@@ -428,8 +430,12 @@ export default function EmployeeDashboard() {
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
-                <EnterpriseBadge tone="cyan">
-                  KAVRON STAFF PORTAL
+                <EnterpriseBadge tone={workUnlocked ? 'emerald' : trainingUnlocked ? 'blue' : 'cyan'}>
+                  {workUnlocked
+                    ? 'DIRECT EMPLOYEE PORTAL'
+                    : trainingUnlocked
+                      ? 'TRAINING EMPLOYEE PORTAL'
+                      : 'EMPLOYEE REGISTRATION & SELECTION'}
                 </EnterpriseBadge>
                 <span style={{ fontSize: '0.76rem', fontFamily: 'var(--font-mono)', color: '#38bdf8', fontWeight: 700, padding: '0.18rem 0.55rem', borderRadius: '8px', backgroundColor: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
                   {coordUser.employeeId || profile.employeeId || currentUser.workerId || 'PENDING-ID'}
@@ -452,18 +458,26 @@ export default function EmployeeDashboard() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            {fullPortalUnlocked ? (
+            {workUnlocked ? (
               <>
-                <button type="button" onClick={() => setTab('training')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.78rem' }}>
-                  <Video size={14} /> My Zoom Classes
+                <button type="button" onClick={() => setTab('daily-work')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.78rem' }}>
+                  <Briefcase size={14} /> Daily Project Updates ({clientProjects.length})
                 </button>
                 <button type="button" onClick={() => setTab('tasks')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.78rem' }}>
                   <ClipboardList size={14} /> My Tasks ({tasks.filter((t) => t.status !== 'COMPLETED').length})
                 </button>
               </>
+            ) : trainingUnlocked ? (
+              <button type="button" onClick={() => setTab('training')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.78rem' }}>
+                <Video size={14} /> Open Zoom Training Classes ({classes.length})
+              </button>
+            ) : !application ? (
+              <button type="button" onClick={() => navigateTo('employee-apply')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.78rem' }}>
+                <FileText size={14} /> Complete Common Employee Registration
+              </button>
             ) : (
               <EnterpriseBadge tone="amber">
-                <Lock size={12} /> Sequential Unlock Active ({accessState.workflowStage || 'PENDING'})
+                <Lock size={12} /> Stage: {String(accessState.workflowStage || 'APPLICATION_RECEIVED').replace(/_/g, ' ')}
               </EnterpriseBadge>
             )}
             <button type="button" onClick={loadWorkspace} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.78rem' }}>
@@ -513,21 +527,38 @@ export default function EmployeeDashboard() {
                   </div>
                 </div>
               ) : trainingUnlocked ? (
-                <div className="kav-ent-card-soft" style={{ borderColor: 'rgba(16, 185, 129, 0.4)' }}>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                    <Video size={14} /> Training Track Active — Live Zoom Classes &amp; Study Materials Unlocked
+                <div className="kav-ent-kpi-strip">
+                  <div className="kav-ent-kpi-pill">
+                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Training Seat</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>
+                      {trainingEnrollment ? `Seat #${trainingEnrollment.seat_number}` : 'Enrolled'}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>
+                      First {trainingPolicy.freeSlotsLimit || 20} Members Free (₹0)
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '0.3rem' }}>
-                    Open <strong>My Training</strong> to attend Zoom classes taught by Karthik C. Client project work &amp; daily updates unlock once Administrator promotes you after training.
+                  <div className="kav-ent-kpi-pill">
+                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Monthly Training Fee</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>
+                      {Number(trainingEnrollment?.fee_amount_inr || 0) === 0 ? '₹0 (Free Tier)' : `₹${Number(trainingEnrollment.fee_amount_inr).toLocaleString('en-IN')}/mo`}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#fbbf24', marginTop: '0.15rem' }}>
+                      After {trainingPolicy.freeSlotsLimit || 20} members: ₹{Number(trainingPolicy.postLimitFeeInr || 3000).toLocaleString('en-IN')}/person/month
+                    </div>
+                  </div>
+                  <div className="kav-ent-kpi-pill">
+                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Founder-Led Zoom Classes</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '0.2rem' }}>{classes.filter((c) => c.status !== 'CANCELLED').length} Live Sessions</div>
+                    <div style={{ fontSize: '0.72rem', color: '#38bdf8', marginTop: '0.15rem' }}>Frontend &amp; Backend Training</div>
                   </div>
                 </div>
               ) : (
                 <div className="kav-ent-card-soft" style={{ borderColor: 'rgba(245, 158, 11, 0.35)' }}>
                   <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                    <Lock size={14} /> Account Under Review — 1-Time Interview &amp; Approval Required
+                    <Lock size={14} /> Common Registration -&gt; Browser Exam -&gt; Google Meet Interview -&gt; Portal Unlock
                   </div>
                   <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '0.3rem' }}>
-                    Current Stage: <strong>{String(accessState.workflowStage || 'PENDING_REVIEW').replace(/_/g, ' ')}</strong> — Once Administrator reviews your profile, you receive a 1-time interview link. Based on your interview, Administrator decides: Direct Work, Training Track, or Reject.
+                    Current Stage: <strong>{String(accessState.workflowStage || (application ? 'APPLICATION_RECEIVED' : 'REGISTRATION_REQUIRED')).replace(/_/g, ' ')}</strong>. After passing your browser exam and Google Meet / Zoom interview, Administrator assigns either Direct Employee Portal (Work) or Training Employee Portal.
                   </div>
                 </div>
               )
@@ -535,34 +566,67 @@ export default function EmployeeDashboard() {
           >
             {/* 1. OVERVIEW */}
             {tab === 'overview' && (
-              !fullPortalUnlocked ? (
+              trainingUnlocked ? (
                 <EnterpriseCard
-                  title="Sequential Onboarding & Access Status"
-                  subtitle="No direct access to courses or workspaces is granted before completing Administrator screening."
+                  title="Training Employee Portal — Full-Stack Curriculum Taught Personally by Karthik C."
+                  subtitle={`Founding Policy: First ${trainingPolicy.freeSlotsLimit || 20} trainees train at ₹0 (Free). Members joining after 20 pay ₹${Number(trainingPolicy.postLimitFeeInr || 3000).toLocaleString('en-IN')}/month.`}
+                  actions={
+                    <button type="button" onClick={() => setTab('training')} className="kav-ent-btn kav-ent-btn-primary">
+                      <Video size={14} /> Go to Zoom Classes &amp; Materials
+                    </button>
+                  }
                 >
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem' }}>
-                    <div className="kav-ent-card-soft" style={{ borderColor: examUnlocked ? 'rgba(16,185,129,0.4)' : undefined }}>
-                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>1. Admin Shortlist</strong>
-                      <div style={{ fontSize: '0.74rem', color: examUnlocked ? '#6ee7b7' : '#94a3b8', marginTop: '0.25rem' }}>
-                        {examUnlocked ? 'Approved — Exam unlocked' : 'Pending Administrator approval'}
-                      </div>
-                    </div>
-                    <div className="kav-ent-card-soft" style={{ borderColor: accessState.examCompleted ? 'rgba(16,185,129,0.4)' : undefined }}>
-                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>2. Assigned Examination</strong>
-                      <div style={{ fontSize: '0.74rem', color: accessState.examCompleted ? '#6ee7b7' : '#94a3b8', marginTop: '0.25rem' }}>
-                        {accessState.examCompleted ? 'Completed & Confirmed' : examUnlocked ? 'Open My Examinations' : 'Locked until shortlisted'}
-                      </div>
-                    </div>
-                    <div className="kav-ent-card-soft" style={{ borderColor: interviewUnlocked ? 'rgba(56,189,248,0.45)' : undefined }}>
-                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>3. Live Interview (Date + Link)</strong>
-                      <div style={{ fontSize: '0.74rem', color: interviewUnlocked ? '#93c5fd' : '#94a3b8', marginTop: '0.25rem' }}>
-                        {interviewUnlocked ? 'Unlocked — Check My Interviews' : 'Locked until exam shortlisted'}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                    <div className="kav-ent-card-soft">
+                      <strong style={{ color: '#fff', fontSize: '0.86rem' }}>Personal Founder Training</strong>
+                      <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: '0.25rem' }}>
+                        All backend, frontend, architecture &amp; live project training is taught personally by Karthik C. via scheduled Zoom classes.
                       </div>
                     </div>
                     <div className="kav-ent-card-soft">
-                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>4. Selected -&gt; Total Access</strong>
+                      <strong style={{ color: '#fff', fontSize: '0.86rem' }}>Fee Policy Applied</strong>
+                      <div style={{ fontSize: '0.76rem', color: Number(trainingEnrollment?.fee_amount_inr || 0) === 0 ? '#6ee7b7' : '#fbbf24', marginTop: '0.25rem' }}>
+                        {trainingEnrollment
+                          ? `Your Seat #${trainingEnrollment.seat_number} — ${Number(trainingEnrollment.fee_amount_inr || 0) === 0 ? '₹0 Free (Within First 20)' : `₹${Number(trainingEnrollment.fee_amount_inr).toLocaleString('en-IN')}/month`}`
+                          : `Free seats remaining: ${trainingPolicy.freeSeatsRemaining ?? 20} / ${trainingPolicy.freeSlotsLimit || 20}`}
+                      </div>
+                    </div>
+                    <div className="kav-ent-card-soft">
+                      <strong style={{ color: '#fff', fontSize: '0.86rem' }}>Next Step: Direct Work</strong>
+                      <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: '0.25rem' }}>
+                        Client projects &amp; paid tasks stay locked until Karthik C. promotes you from Training to Direct Employee Portal.
+                      </div>
+                    </div>
+                  </div>
+                </EnterpriseCard>
+              ) : !fullPortalUnlocked ? (
+                <EnterpriseCard
+                  title="Common Employee Registration & Sequential Selection"
+                  subtitle="Step 1: Register with resume & valid details -> Step 2: Browser Exam -> Step 3: Google Meet / Zoom Interview -> Step 4: Direct Employee Portal or Training Employee Portal."
+                >
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem' }}>
+                    <div className="kav-ent-card-soft" style={{ borderColor: application ? 'rgba(16,185,129,0.4)' : undefined }}>
+                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>1. Common Registration</strong>
+                      <div style={{ fontSize: '0.74rem', color: application ? '#6ee7b7' : '#fbbf24', marginTop: '0.25rem' }}>
+                        {application ? `Submitted (${application.id})` : 'Submit registration & resume'}
+                      </div>
+                    </div>
+                    <div className="kav-ent-card-soft" style={{ borderColor: examUnlocked ? 'rgba(16,185,129,0.4)' : undefined }}>
+                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>2. Browser Examination</strong>
+                      <div style={{ fontSize: '0.74rem', color: accessState.examCompleted ? '#6ee7b7' : examUnlocked ? '#38bdf8' : '#94a3b8', marginTop: '0.25rem' }}>
+                        {accessState.examCompleted ? 'Passed — Exam Confirmed' : examUnlocked ? 'Shortlisted — Open Exam Link' : 'Pending Resume Shortlist'}
+                      </div>
+                    </div>
+                    <div className="kav-ent-card-soft" style={{ borderColor: interviewUnlocked ? 'rgba(56,189,248,0.45)' : undefined }}>
+                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>3. Google Meet / Zoom Interview</strong>
+                      <div style={{ fontSize: '0.74rem', color: interviewUnlocked ? '#93c5fd' : '#94a3b8', marginTop: '0.25rem' }}>
+                        {interviewUnlocked ? 'Approved — Open Interview Link' : 'Unlocks for Exam Passers'}
+                      </div>
+                    </div>
+                    <div className="kav-ent-card-soft">
+                      <strong style={{ color: '#fff', fontSize: '0.82rem' }}>4. Portal Assignment</strong>
                       <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '0.25rem' }}>
-                        Courses, Materials &amp; Full Employee Portal unlock upon selection
+                        Founder grants Direct Employee Portal or Training Employee Portal
                       </div>
                     </div>
                   </div>

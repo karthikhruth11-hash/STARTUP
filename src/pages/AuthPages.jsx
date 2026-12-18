@@ -972,7 +972,7 @@ export function ClientAuthPage({ defaultMode = 'login' }) {
           </form>
         )}
 
-        {/* Cross Portal Link */}
+        {/* Separate Client Portal Footer */}
         <div style={{
           marginTop: '2rem',
           paddingTop: '1.25rem',
@@ -980,27 +980,8 @@ export function ClientAuthPage({ defaultMode = 'login' }) {
           textAlign: 'center'
         }}>
           <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-            Are you a KAVRON staff member or support operator?
+            Dedicated KAVRON Client Account &amp; Project Tracking Portal
           </span>
-          <button
-            type="button"
-            onClick={() => navigateTo('worker-auth')}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#38bdf8',
-              fontSize: '0.82rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.3rem',
-              marginLeft: '0.4rem',
-              textDecoration: 'underline'
-            }}
-          >
-            Go to Staff & Worker Portal &rarr;
-          </button>
         </div>
       </div>
     </div>
@@ -1850,6 +1831,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
         )}
 
         {/* Cross Portal Link */}
+        {/* Separate Employee Portal Footer */}
         <div style={{
           marginTop: '2rem',
           paddingTop: '1.25rem',
@@ -1857,27 +1839,8 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
           textAlign: 'center'
         }}>
           <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-            Are you a client looking to build a website or mobile app?
+            KAVRON Common Employee Registration • Direct &amp; Training Portals
           </span>
-          <button
-            type="button"
-            onClick={() => navigateTo('login')}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#818cf8',
-              fontSize: '0.82rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.3rem',
-              marginLeft: '0.4rem',
-              textDecoration: 'underline'
-            }}
-          >
-            Go to Client Portal &rarr;
-          </button>
         </div>
       </div>
     </div>

@@ -64,7 +64,7 @@ async function run() {
   const adminCookie = `kavron_session=${admTok}`;
 
   const empCookies = [];
-  for (let i = 1; i <= 12; i++) {
+  for (let i = 1; i <= 22; i++) {
     const uid = `usr_emp_${i}`;
     const email = `trainee${i}@example.com`;
     const name = `Trainee ${i}`;
@@ -102,8 +102,8 @@ async function run() {
     });
     assert.equal(blockedDecision.status, 400, 'Must block training enrollment if live interview not completed');
 
-    // 3. Complete AI Skill + Language Assessment after profile & interview, then enroll seats 1..10 FREE
-    for (let i = 0; i < 10; i++) {
+    // 3. Complete AI Skill + Language Assessment after profile & interview, then enroll seats 1..20 FREE (₹0)
+    for (let i = 0; i < 20; i++) {
       const emp = empCookies[i];
       const assess = await reqJson(baseUrl, '/api/admin/training/assess', {
         method: 'POST',
@@ -127,29 +127,30 @@ async function run() {
       });
       assert.equal(dec.status, 200);
       assert.equal(dec.data.enrollment.seat_number, i + 1);
-      assert.equal(dec.data.enrollment.fee_tier, 'FREE_FIRST_10');
-      assert.equal(dec.data.enrollment.fee_amount_inr, 0, 'First 10 founding members MUST pay 0 rupees');
+      assert.equal(dec.data.enrollment.fee_tier, 'FREE_FIRST_20');
+      assert.equal(dec.data.enrollment.fee_amount_inr, 0, 'First 20 founding members MUST pay 0 rupees');
     }
 
-    // 4. Seat #11 stays ₹0 while fee collection disabled; Admin turns on post-10 batch fee -> Seat #12 gets batch fee
+    // 4. Seat #21 automatically charges ₹3,000/month by default; Admin can adjust batch fee (e.g. ₹4999) for Seat #22
     await reqJson(baseUrl, '/api/admin/training/assess', {
       method: 'POST',
       cookie: adminCookie,
-      body: { employeeEmail: empCookies[10].email, profileVerified: true, interviewCompleted: true, skills: ['JavaScript'], skipLlm: true }
+      body: { employeeEmail: empCookies[20].email, profileVerified: true, interviewCompleted: true, skills: ['JavaScript'], skipLlm: true }
     });
-    const seat11 = await reqJson(baseUrl, '/api/admin/training/decide', {
+    const seat21 = await reqJson(baseUrl, '/api/admin/training/decide', {
       method: 'POST',
       cookie: adminCookie,
-      body: { employeeEmail: empCookies[10].email, decision: 'APPROVED_BASICS_TRAINING' }
+      body: { employeeEmail: empCookies[20].email, decision: 'APPROVED_BASICS_TRAINING' }
     });
-    assert.equal(seat11.status, 200);
-    assert.equal(seat11.data.enrollment.seat_number, 11);
-    assert.equal(seat11.data.enrollment.fee_amount_inr, 0);
+    assert.equal(seat21.status, 200);
+    assert.equal(seat21.data.enrollment.seat_number, 21);
+    assert.equal(seat21.data.enrollment.fee_tier, 'PAID_BATCH');
+    assert.equal(seat21.data.enrollment.fee_amount_inr, 3000);
 
     const setFee = await reqJson(baseUrl, '/api/admin/training/settings', {
       method: 'POST',
       cookie: adminCookie,
-      body: { freeSlotsLimit: 10, postLimitFeeInr: 4999, feeCollectionEnabled: true }
+      body: { freeSlotsLimit: 20, postLimitFeeInr: 4999, feeCollectionEnabled: true }
     });
     assert.equal(setFee.status, 200);
     assert.equal(setFee.data.policy.currentNewJoinerFeeInr, 4999);
@@ -157,17 +158,17 @@ async function run() {
     await reqJson(baseUrl, '/api/admin/training/assess', {
       method: 'POST',
       cookie: adminCookie,
-      body: { employeeEmail: empCookies[11].email, profileVerified: true, interviewCompleted: true, skills: ['JavaScript', 'AI'], skipLlm: true }
+      body: { employeeEmail: empCookies[21].email, profileVerified: true, interviewCompleted: true, skills: ['JavaScript', 'AI'], skipLlm: true }
     });
-    const seat12 = await reqJson(baseUrl, '/api/admin/training/decide', {
+    const seat22 = await reqJson(baseUrl, '/api/admin/training/decide', {
       method: 'POST',
       cookie: adminCookie,
-      body: { employeeEmail: empCookies[11].email, decision: 'APPROVED_ADVANCED_TRAINING' }
+      body: { employeeEmail: empCookies[21].email, decision: 'APPROVED_ADVANCED_TRAINING' }
     });
-    assert.equal(seat12.status, 200);
-    assert.equal(seat12.data.enrollment.seat_number, 12);
-    assert.equal(seat12.data.enrollment.fee_tier, 'PAID_BATCH');
-    assert.equal(seat12.data.enrollment.fee_amount_inr, 4999);
+    assert.equal(seat22.status, 200);
+    assert.equal(seat22.data.enrollment.seat_number, 22);
+    assert.equal(seat22.data.enrollment.fee_tier, 'PAID_BATCH');
+    assert.equal(seat22.data.enrollment.fee_amount_inr, 4999);
 
     // 5. Admin launches Live Class & publishes Study Source -> Employee Portal sees Free Seat #1, joins classroom & marks source done
     const clsRes = await reqJson(baseUrl, '/api/admin/training/classes', {

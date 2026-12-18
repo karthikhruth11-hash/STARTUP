@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { isAuthorizedAdminSession, logAudit } from './db.js';
 import { deliverRawEmail } from './otpEngine.js';
 import { getApplicantPortalOverview, listAdminApplications } from './recruitmentDb.js';
+import { getTrainingPolicySummary } from './trainingAcademyDb.js';
 import { listDatabaseBackups } from './backupService.js';
 import {
   ensureCoordinationSchema,
@@ -196,6 +197,21 @@ export async function adminTransitionCandidateStage(session, appId, payload = {}
   }
 
   const prevStage = inferWorkflowStageFromApp(existing);
+  if (targetStage === 'INTERVIEW_APPROVED' || targetStage === 'INTERVIEW_SCHEDULED') {
+    const completedExam = db.prepare(`SELECT id FROM external_exam_assignments WHERE LOWER(candidate_email) = ? AND status = 'COMPLETED' LIMIT 1`)
+      .get(String(existing.applicant_email || '').toLowerCase());
+    const hasExamDone = Boolean(
+      completedExam ||
+      ['EXAMINATION_COMPLETED', 'INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'TRAINING', 'SELECTED', 'HIRED'].includes(prevStage)
+    );
+    if (!hasExamDone) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Candidate must write the assigned browser exam and be confirmed as passed before shortlisting for Google Meet / Zoom Interview.'
+      };
+    }
+  }
   const legacyStatus = STAGE_TO_LEGACY_STATUS[targetStage] || existing.status;
   const now = new Date().toISOString();
   const note = String(payload.note || '').trim();
@@ -603,12 +619,18 @@ export async function adminCoordinateInterview(session, payload = {}, dbPath = n
     if (!app) return { ok: false, status: 404, error: 'Candidate application not found.' };
 
     const stage = inferWorkflowStageFromApp(app);
+    const completedExam = db.prepare(`SELECT id FROM external_exam_assignments WHERE LOWER(candidate_email) = ? AND status = 'COMPLETED' LIMIT 1`)
+      .get(String(app.applicant_email || '').toLowerCase());
+    const hasCompletedExam = Boolean(
+      completedExam ||
+      ['EXAMINATION_COMPLETED', 'INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'TRAINING', 'SELECTED', 'HIRED'].includes(stage)
+    );
     const isApproved = Boolean(
       app.interview_approved ||
       ['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'TRAINING', 'SELECTED', 'HIRED'].includes(stage)
     );
-    if (!isApproved) {
-      return { ok: false, status: 403, error: 'Candidate must be approved for 1-time Live Interview before scheduling.' };
+    if (!isApproved || !hasCompletedExam) {
+      return { ok: false, status: 403, error: 'Candidate must pass the browser examination and be approved for interview before scheduling.' };
     }
 
     const rawUrl = String(payload.meetingUrl || payload.externalMeetingUrl || existingSchedule?.external_meeting_url || '').trim();
@@ -1075,6 +1097,7 @@ export async function adminPostInterviewDecision(session, appId, payload = {}, d
   extra.sourceApplicationId = app.id;
   extra.trainingOnly = true;
 
+  let trainingEnrollment = null;
   db.exec('BEGIN');
   try {
     db.prepare(`UPDATE users SET role = 'EMPLOYEE', status = 'Active', worker_id = ?, department = ?, extra_json = ?, updated_at = ? WHERE id = ?`)
@@ -1082,7 +1105,30 @@ export async function adminPostInterviewDecision(session, appId, payload = {}, d
     db.prepare(`UPDATE sessions SET role = 'EMPLOYEE' WHERE LOWER(email) = ?`).run(cleanEmail);
     db.prepare(`UPDATE employee_applications SET status = 'SELECTED', workflow_stage = 'TRAINING', updated_at = ? WHERE id = ?`).run(now, app.id);
     db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'TRAINING', ?, ?, ?)`)
-      .run(uid('RSH'), app.id, prevStage, session.email, payload.note || `Assigned to KAVRON Training Track (${empId})`, now);
+      .run(uid('RSH'), app.id, prevStage, session.email, payload.note || `Assigned to Training Employee Portal (${empId})`, now);
+
+    // Enroll cleanly with Founding First 20 Free (₹0) -> ₹3,000/month after 20 rule
+    const existingEnroll = db.prepare(`SELECT * FROM training_enrollments WHERE LOWER(employee_email) = ?`).get(cleanEmail);
+    if (existingEnroll) {
+      trainingEnrollment = existingEnroll;
+    } else {
+      const settings = db.prepare(`SELECT * FROM training_settings WHERE id = 'GLOBAL'`).get();
+      const freeLimit = Number(settings?.free_slots_limit || 20);
+      const postFee = Number(settings?.post_limit_fee_inr ?? 3000);
+      const nextSeat = Number(db.prepare(`SELECT COALESCE(MAX(seat_number), 0) as m FROM training_enrollments`).get()?.m || 0) + 1;
+      const isFree = nextSeat <= freeLimit;
+      const feeTier = isFree ? 'FREE_FIRST_20' : (postFee > 0 ? 'PAID_BATCH' : 'FREE_NO_FEE_SET');
+      const feeInr = isFree ? 0 : postFee;
+      const feeStatus = isFree ? 'FREE_WAIVED' : (feeInr > 0 ? 'MONTHLY_3000_DUE' : 'FREE_WAIVED');
+      const enrollId = uid('TRN');
+      db.prepare(`
+        INSERT INTO training_enrollments (
+          id, user_id, employee_email, employee_name, employee_id, seat_number, assigned_track,
+          fee_tier, fee_amount_inr, fee_status, enrolled_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'FULLSTACK_FOUNDER_TRAINING', ?, ?, ?, ?, ?, ?)
+      `).run(enrollId, userRow.id, cleanEmail, app.full_name, empId, nextSeat, feeTier, feeInr, feeStatus, session.email, now, now);
+      trainingEnrollment = db.prepare(`SELECT * FROM training_enrollments WHERE id = ?`).get(enrollId);
+    }
     db.exec('COMMIT');
   } catch (err) {
     try { db.exec('ROLLBACK'); } catch {}
@@ -1125,6 +1171,8 @@ export async function adminPostInterviewDecision(session, appId, payload = {}, d
     workflowStage: 'TRAINING',
     trainingUnlocked: true,
     workUnlocked: false,
+    trainingEnrollment,
+    trainingPolicy: getTrainingPolicySummary(dbPath),
     emailSent: emailRes.ok,
     emailStatus: emailRes.deliveryStatus
   };
@@ -1594,8 +1642,17 @@ export function getEmployeeCoordinationPortal(session, dbPath = null, env = proc
     ORDER BY created_at DESC LIMIT 40
   `).all(email);
 
+  const trainingEnrollment = db.prepare(`SELECT * FROM training_enrollments WHERE LOWER(employee_email) = ?`).get(email) || null;
+  const trainingPolicy = getTrainingPolicySummary(dbPath);
+  const portalType = canAccessWork
+    ? 'DIRECT_EMPLOYEE'
+    : canAccessTraining
+      ? 'TRAINING_EMPLOYEE'
+      : 'CANDIDATE_ONBOARDING';
+
   return {
     ok: true,
+    portalType,
     accessState,
     user: {
       id: userRow?.id,
@@ -1615,6 +1672,8 @@ export function getEmployeeCoordinationPortal(session, dbPath = null, env = proc
     classes,
     materials: studyMaterials,
     studyMaterials,
+    trainingEnrollment,
+    trainingPolicy,
     tasks,
     announcements,
     notifications

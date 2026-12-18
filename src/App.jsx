@@ -92,8 +92,7 @@ function MainApp() {
         if (isEmployeeUser) return <EmployeeDashboard />;
         return <CustomerDashboard />;
       case 'employee':
-        if (!currentUser) return <ClientAuthPage defaultMode="login" />;
-        if (!isEmployeeUser && !isAdminUser) return <CustomerDashboard />;
+        if (!currentUser) return <WorkerAuthPage defaultMode="login" />;
         return <EmployeeDashboard />;
       case 'admin':
         if (!currentUser) return <ClientAuthPage defaultMode="login" />;
