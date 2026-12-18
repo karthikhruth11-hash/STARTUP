@@ -1269,6 +1269,7 @@ export function AppProvider({ children }) {
     password, 
     otp = null, 
     verificationToken = null,
+    challengeToken = '',
     role = 'customer',
     workerDepartment = 'Customer Live Chat Support',
     workerSpecialization = '',
@@ -1304,7 +1305,8 @@ export function AppProvider({ children }) {
       const otpVerify = await verifyOtpCode({
         email: emailVal.sanitizedEmail,
         code: String(otp).replace(/\s+/g, ''),
-        purpose: 'register'
+        purpose: 'register',
+        challengeToken
       });
       if (!otpVerify.success || !otpVerify.verificationToken) {
         return {

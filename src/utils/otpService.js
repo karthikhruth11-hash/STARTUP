@@ -73,14 +73,34 @@ const verifiedRegTokenMem = new Map();
 function saveChallengeToken(purpose, email, token) {
   if (!token) return;
   const k = `${purpose}:${email}`;
+  const record = { token, expiresAt: Date.now() + 5 * 60 * 1000 };
   challengeTokenMem.set(k, token);
-  try { sessionStorage.setItem(`kavron_chal_${k}`, token); } catch { /* ignore */ }
+  const serialized = JSON.stringify(record);
+  try { sessionStorage.setItem(`kavron_chal_${k}`, serialized); } catch { /* ignore */ }
+  try { localStorage.setItem(`kavron_chal_${k}`, serialized); } catch { /* ignore */ }
 }
 
 function loadChallengeToken(purpose, email) {
   const k = `${purpose}:${email}`;
   if (challengeTokenMem.has(k)) return challengeTokenMem.get(k);
-  try { return sessionStorage.getItem(`kavron_chal_${k}`) || ''; } catch { return ''; }
+  for (const store of [
+    () => (typeof sessionStorage !== 'undefined' ? sessionStorage : null),
+    () => (typeof localStorage !== 'undefined' ? localStorage : null)
+  ]) {
+    try {
+      const s = store();
+      if (!s) continue;
+      const raw = s.getItem(`kavron_chal_${k}`);
+      if (!raw) continue;
+      if (!raw.startsWith('{')) return raw;
+      const parsed = JSON.parse(raw);
+      if (parsed?.token && (!parsed.expiresAt || Number(parsed.expiresAt) > Date.now())) {
+        return parsed.token;
+      }
+      s.removeItem(`kavron_chal_${k}`);
+    } catch { /* ignore */ }
+  }
+  return '';
 }
 
 export function getCachedRegistrationToken(email, otpCode) {
@@ -89,13 +109,19 @@ export function getCachedRegistrationToken(email, otpCode) {
   if (!cleanEmail || !cleanOtp) return '';
   const hit = verifiedRegTokenMem.get(cleanEmail);
   if (hit && hit.otp === cleanOtp && hit.expiresAt > Date.now()) return hit.verificationToken;
-  try {
-    const raw = sessionStorage.getItem(`kavron_regtok_${cleanEmail}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed.otp === cleanOtp && parsed.expiresAt > Date.now()) return parsed.verificationToken;
-    }
-  } catch { /* ignore */ }
+  for (const store of [
+    () => (typeof sessionStorage !== 'undefined' ? sessionStorage : null),
+    () => (typeof localStorage !== 'undefined' ? localStorage : null)
+  ]) {
+    try {
+      const s = store();
+      const raw = s?.getItem(`kavron_regtok_${cleanEmail}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.otp === cleanOtp && parsed.expiresAt > Date.now()) return parsed.verificationToken;
+      }
+    } catch { /* ignore */ }
+  }
   return '';
 }
 
@@ -103,6 +129,7 @@ export function clearCachedRegistrationToken(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   verifiedRegTokenMem.delete(cleanEmail);
   try { sessionStorage.removeItem(`kavron_regtok_${cleanEmail}`); } catch { /* ignore */ }
+  try { localStorage.removeItem(`kavron_regtok_${cleanEmail}`); } catch { /* ignore */ }
 }
 
 /**
@@ -194,7 +221,9 @@ export async function verifyOtpCode({ email, identifier, code, purpose = 'login'
         expiresAt: Date.now() + 14 * 60 * 1000
       };
       verifiedRegTokenMem.set(emailCheck.sanitizedEmail, cacheEntry);
-      try { sessionStorage.setItem(`kavron_regtok_${emailCheck.sanitizedEmail}`, JSON.stringify(cacheEntry)); } catch { /* ignore */ }
+      const serializedCache = JSON.stringify(cacheEntry);
+      try { sessionStorage.setItem(`kavron_regtok_${emailCheck.sanitizedEmail}`, serializedCache); } catch { /* ignore */ }
+      try { localStorage.setItem(`kavron_regtok_${emailCheck.sanitizedEmail}`, serializedCache); } catch { /* ignore */ }
     }
 
     return {

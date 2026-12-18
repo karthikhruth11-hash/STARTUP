@@ -566,11 +566,16 @@ export function verifyEmailOtpChallenge({
     `).get(cleanEmail, canonicalPurpose);
 
     // Serverless cross-container fallback: hydrate & verify from signed HMAC challengeToken if local SQLite row is absent
+    let challengeStateHint = '';
     if (!challenge && challengeToken) {
       const signed = verifySignedTokenPayload(secret, challengeToken);
       if (signed && signed.email === cleanEmail && signed.purpose === canonicalPurpose && signed.id && signed.salt && signed.sig) {
         const existingSameId = db.prepare(`SELECT * FROM otp_challenges WHERE id = ?`).get(signed.id);
         if (!existingSameId) {
+          if (now > Number(signed.expiresAt)) {
+            db.exec('COMMIT');
+            return { ok: false, status: 401, expired: true, error: 'Verification code has expired. Please request a new code.' };
+          }
           db.prepare(`
             INSERT INTO otp_challenges (
               id, email, purpose, user_name, otp_hash, salt, expires_at, attempts, max_attempts,
@@ -592,12 +597,28 @@ export function verifyEmailOtpChallenge({
           challenge = db.prepare(`SELECT * FROM otp_challenges WHERE id = ? AND status = 'pending'`).get(signed.id);
         } else if (existingSameId.status === 'pending') {
           challenge = existingSameId;
+        } else {
+          challengeStateHint = String(existingSameId.status || '');
         }
       }
     }
 
     if (!challenge) {
       db.exec('COMMIT');
+      if (challengeStateHint === 'consumed' || challengeStateHint === 'used') {
+        return { ok: false, status: 401, error: 'Verification code has already been used. Please click Send 6-Digit OTP for a fresh code.' };
+      }
+      if (challengeStateHint === 'blocked') {
+        return { ok: false, status: 429, blocked: true, error: 'Too many incorrect verification attempts. Please request a new code.' };
+      }
+      if (canonicalPurpose === 'register') {
+        return {
+          ok: false,
+          status: 401,
+          expired: true,
+          error: 'Verification session not found or expired for this code. Please click "Send 6-Digit OTP" now and enter the new 6-digit code sent to your email.'
+        };
+      }
       return { ok: false, status: 401, error: 'Invalid or expired verification code.' };
     }
 

@@ -231,9 +231,9 @@ export function ClientAuthPage({ defaultMode = 'login' }) {
       setError('Please enter your full legal name first.');
       return;
     }
-    const nameParts = name.trim().split(/\s+/).filter(Boolean);
-    if (nameParts.length < 2 || /[^a-zA-Z\s.'-]/.test(name.trim()) || name.trim().length < 4) {
-      setError('Please provide your Full Legal Name (first and last name without symbols).');
+    const cleanRegName = name.trim();
+    if (/[^a-zA-Z\s.'-]/.test(cleanRegName) || cleanRegName.length < 2) {
+      setError('Please provide your Full Legal Name (letters only, minimum 2 characters).');
       return;
     }
 
@@ -1017,6 +1017,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
   const { 
     login, 
     sendOtpSms, 
+    verifyOtpCode,
     validatePhoneNumber, 
     validateEmail,
     registerUser,
@@ -1051,7 +1052,13 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
   const [regOtp, setRegOtp] = useState('');
   const [regOtpSent, setRegOtpSent] = useState(false);
   const [isRegSending, setIsRegSending] = useState(false);
+  const [isRegVerifying, setIsRegVerifying] = useState(false);
+  const [isRegSubmitting, setIsRegSubmitting] = useState(false);
   const [regCooldown, setRegCooldown] = useState(0);
+  const [regExpiresIn, setRegExpiresIn] = useState(0);
+  const [regChallengeToken, setRegChallengeToken] = useState('');
+  const [regVerifiedToken, setRegVerifiedToken] = useState('');
+  const [verifiedEmailSnapshot, setVerifiedEmailSnapshot] = useState('');
 
   // Feedback
   const [error, setError] = useState('');
@@ -1063,6 +1070,12 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
     const t = setInterval(() => setRegCooldown(prev => prev - 1), 1000);
     return () => clearInterval(t);
   }, [regCooldown]);
+
+  useEffect(() => {
+    if (regExpiresIn <= 0) return;
+    const t = setInterval(() => setRegExpiresIn(prev => Math.max(0, prev - 1)), 1000);
+    return () => clearInterval(t);
+  }, [regExpiresIn]);
 
   const handleResumeUpload = (e) => {
     const file = e.target.files?.[0];
@@ -1105,14 +1118,56 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
       setIsRegSending(false);
       if (res.success) {
         setRegOtpSent(true);
+        setRegOtp('');
+        setRegChallengeToken(res.challengeToken || '');
+        setRegVerifiedToken('');
+        setVerifiedEmailSnapshot('');
         setRegCooldown(res.cooldownSeconds || 60);
+        setRegExpiresIn(res.expiresInSeconds || 300);
         setSuccessNotice(res.message || `✓ Verification code sent to ${emailVal.sanitizedEmail}. Check your inbox (expires in 5 minutes).`);
       } else {
+        if (res.retryAfterSeconds && regCooldown === 0) {
+          setRegCooldown(Math.min(60, res.retryAfterSeconds));
+        }
         setError(res.error || 'Failed to dispatch verification code.');
       }
     } catch (err) {
       setIsRegSending(false);
       setError(err.message || 'Error dispatching verification code.');
+    }
+  };
+
+  const handleVerifyWorkerOtp = async () => {
+    setError('');
+    setSuccessNotice('');
+    const emailVal = validateEmail(email.trim());
+    if (!emailVal.isValid) {
+      setError(emailVal.error || 'Please provide a valid work email address.');
+      return;
+    }
+    if (!/^\d{6}$/.test(regOtp.trim())) {
+      setError('Please enter the 6-digit verification code sent to your email.');
+      return;
+    }
+
+    setIsRegVerifying(true);
+    try {
+      const res = await verifyOtpCode({
+        email: emailVal.sanitizedEmail,
+        code: regOtp.trim(),
+        purpose: 'register',
+        challengeToken: regChallengeToken
+      });
+      if (res.success && res.verificationToken) {
+        setRegVerifiedToken(res.verificationToken);
+        setVerifiedEmailSnapshot(emailVal.sanitizedEmail);
+        setRegExpiresIn(0);
+        setSuccessNotice(`✓ Email ${emailVal.sanitizedEmail} verified! Click Submit Staff Application below.`);
+      } else {
+        setError(res.error || 'Invalid or expired verification code.');
+      }
+    } finally {
+      setIsRegVerifying(false);
     }
   };
 
@@ -1164,32 +1219,49 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
       setError('Password must be at least 6 characters.');
       return;
     }
-    if (!regOtp.trim()) {
-      setError('Please enter the 6-digit verification code.');
+
+    const emailVal = validateEmail(email.trim());
+    if (!emailVal.isValid) {
+      setError(emailVal.error || 'Please provide a valid work email address.');
       return;
     }
 
-    const res = await registerUser({
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
-      phone: phone.trim(),
-      whatsapp: whatsapp.trim() || phone.trim(),
-      company: 'KAVRON Support Staff',
-      password,
-      otp: regOtp.trim(),
-      role: 'worker',
-      workerDepartment: department,
-      workerSpecialization: specialization,
-      experience,
-      resumeName,
-      resumeData
-    });
+    const activeVerifiedToken =
+      regVerifiedToken && verifiedEmailSnapshot === emailVal.sanitizedEmail ? regVerifiedToken : '';
 
-    if (res.success) {
-      setSuccessNotice(res.message || 'Application submitted successfully to Founder Karthik C.');
-      setIsPendingNotice(true);
-    } else {
-      setError(res.error || 'Application failed to submit.');
+    if (!activeVerifiedToken && !/^\d{6}$/.test(regOtp.trim())) {
+      setError('Please enter the 6-digit verification code sent to your email.');
+      return;
+    }
+
+    setIsRegSubmitting(true);
+    try {
+      const res = await registerUser({
+        name: name.trim(),
+        email: emailVal.sanitizedEmail,
+        phone: phone.trim(),
+        whatsapp: whatsapp.trim() || phone.trim(),
+        company: 'KAVRON Support Staff',
+        password,
+        otp: activeVerifiedToken ? null : regOtp.trim(),
+        verificationToken: activeVerifiedToken || null,
+        challengeToken: regChallengeToken,
+        role: 'worker',
+        workerDepartment: department,
+        workerSpecialization: specialization,
+        experience,
+        resumeName,
+        resumeData
+      });
+
+      if (res.success) {
+        setSuccessNotice(res.message || 'Application submitted successfully to Founder Karthik C.');
+        setIsPendingNotice(true);
+      } else {
+        setError(res.error || 'Application failed to submit.');
+      }
+    } finally {
+      setIsRegSubmitting(false);
     }
   };
 
@@ -1488,7 +1560,14 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
                   required
                   placeholder="anand@gmail.com"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setEmail(next);
+                    if (verifiedEmailSnapshot && next.trim().toLowerCase() !== verifiedEmailSnapshot) {
+                      setRegVerifiedToken('');
+                      setVerifiedEmailSnapshot('');
+                    }
+                  }}
                   className="form-control"
                   style={{ fontSize: '0.88rem' }}
                 />
@@ -1593,13 +1672,25 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
               {/* OTP */}
               <div style={{
                 padding: '1rem',
-                backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
+                backgroundColor: regVerifiedToken && verifiedEmailSnapshot === email.trim().toLowerCase()
+                  ? 'rgba(16, 185, 129, 0.08)'
+                  : 'rgba(255, 255, 255, 0.02)',
+                border: regVerifiedToken && verifiedEmailSnapshot === email.trim().toLowerCase()
+                  ? '1px solid rgba(16, 185, 129, 0.35)'
+                  : '1px solid rgba(255, 255, 255, 0.08)',
                 borderRadius: '12px'
               }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', gap: '0.5rem' }}>
                   <span style={{ fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600 }}>
                     Work Email 6-Digit OTP Verification *
+                    {regVerifiedToken && verifiedEmailSnapshot === email.trim().toLowerCase() && (
+                      <span style={{ marginLeft: '0.45rem', color: '#10b981', fontWeight: 700 }}>✓ Verified</span>
+                    )}
+                    {!regVerifiedToken && regExpiresIn > 0 && (
+                      <span style={{ marginLeft: '0.45rem', color: '#fbbf24', fontSize: '0.72rem' }}>
+                        ({Math.floor(regExpiresIn / 60)}:{String(regExpiresIn % 60).padStart(2, '0')})
+                      </span>
+                    )}
                   </span>
                   <button
                     type="button"
@@ -1618,23 +1709,49 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
                   </button>
                 </div>
 
-                <input
-                  type="text"
-                  required
-                  maxLength={6}
-                  placeholder="Enter 6-digit OTP sent to your email"
-                  value={regOtp}
-                  onChange={(e) => setRegOtp(e.target.value.replace(/[^0-9]/g, ''))}
-                  className="form-control"
-                  style={{
-                    letterSpacing: '0.25em',
-                    fontSize: '1.15rem',
-                    textAlign: 'center',
-                    fontWeight: 800,
-                    color: '#38bdf8',
-                    colorScheme: 'dark'
-                  }}
-                />
+                {!(regVerifiedToken && verifiedEmailSnapshot === email.trim().toLowerCase()) ? (
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'stretch' }}>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      placeholder="Enter 6-digit OTP sent to your email"
+                      value={regOtp}
+                      onChange={(e) => setRegOtp(e.target.value.replace(/[^0-9]/g, ''))}
+                      className="form-control"
+                      style={{
+                        flex: 1,
+                        letterSpacing: '0.25em',
+                        fontSize: '1.15rem',
+                        textAlign: 'center',
+                        fontWeight: 800,
+                        color: '#38bdf8',
+                        colorScheme: 'dark'
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={isRegVerifying || regOtp.trim().length !== 6}
+                      onClick={handleVerifyWorkerOtp}
+                      style={{
+                        padding: '0 0.95rem',
+                        borderRadius: '10px',
+                        border: '1px solid rgba(56, 189, 248, 0.45)',
+                        backgroundColor: regOtp.trim().length === 6 ? '#0284c7' : 'rgba(56, 189, 248, 0.12)',
+                        color: regOtp.trim().length === 6 ? '#fff' : '#94a3b8',
+                        fontWeight: 700,
+                        fontSize: '0.78rem',
+                        cursor: regOtp.trim().length === 6 && !isRegVerifying ? 'pointer' : 'not-allowed',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {isRegVerifying ? 'Checking...' : 'Validate OTP'}
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.8rem', color: '#6ee7b7', fontWeight: 600 }}>
+                    Email ownership verified for {verifiedEmailSnapshot}. Ready to submit application.
+                  </div>
+                )}
                 <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: '0.35rem' }}>
                   Code is delivered to <strong>{email.trim() || 'your Work Email'}</strong> (valid 5 min — check Inbox or Spam).
                 </div>
@@ -1642,6 +1759,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
 
               <button
                 type="submit"
+                disabled={isRegSubmitting}
                 className="btn btn-primary"
                 style={{
                   width: '100%',
@@ -1651,10 +1769,11 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
                   backgroundColor: '#0284c7',
                   borderColor: '#0284c7',
                   borderRadius: '12px',
-                  marginTop: '0.5rem'
+                  marginTop: '0.5rem',
+                  opacity: isRegSubmitting ? 0.75 : 1
                 }}
               >
-                <CheckCircle2 size={16} /> Submit Staff Application (24h Review)
+                <CheckCircle2 size={16} /> {isRegSubmitting ? 'Submitting Application...' : 'Submit Staff Application (24h Review)'}
               </button>
             </div>
           </form>
