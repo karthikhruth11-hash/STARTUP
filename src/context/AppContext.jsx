@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { TEMPLATES_DATA } from '../data/templatesData';
 import { SERVICES_DATA } from '../data/servicesData';
-import { PRICING_PLANS, ADDONS_DATA, SEED_PROJECTS, SEED_ENQUIRIES, SEED_CLIENTS } from '../data/plansData';
+import { PRICING_PLANS, ADDONS_DATA } from '../data/plansData';
 import { BUSINESS_CONFIG } from '../config/businessConfig';
 import { 
   validatePhoneNumber, 
@@ -217,32 +217,43 @@ export function AppProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
 
-  // Registered Clients Database (Members who signed up & verified)
+  // Registered Clients Database (Real users only — purges any legacy demo seed & duplicate entries)
   const [registeredUsers, setRegisteredUsers] = useState(() => {
+    const DUMMY_EMAILS = new Set(['contact@almostfriends.in', 'suresh.support@kavron.com', 'ananya.rao@gmail.com', 'vikram@reddyfoods.in']);
+    const DUMMY_IDS = new Set(['usr_client_101', 'usr_wrk_101', 'usr_wrk_102']);
     const saved = localStorage.getItem('karthix_registered_users');
     const initialList = saved ? (() => {
       try {
-        return JSON.parse(saved);
-      } catch (e) {
-        return SEED_CLIENTS;
+        const parsed = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
       }
-    })() : SEED_CLIENTS;
+    })() : [];
 
-    return initialList.map(u => {
+    const dedupMap = new Map();
+    for (const u of initialList) {
+      const email = String(u?.email || '').trim().toLowerCase();
+      if (!email || DUMMY_EMAILS.has(email) || DUMMY_IDS.has(u?.id)) continue;
+      if (!dedupMap.has(email)) {
+        dedupMap.set(email, u);
+      }
+    }
+
+    return Array.from(dedupMap.values()).map((u) => {
       let cleanPhone = (u.phone || '').trim();
       const digits = cleanPhone.replace(/[^0-9]/g, '');
       if (digits === '919177164536' || digits === '9177164536') {
-        cleanPhone = u.email === 'contact@almostfriends.in' ? '+91 98490 12345' : '';
+        cleanPhone = '';
       }
       return {
         ...u,
-        phone: cleanPhone || '+91 98490 12345',
+        phone: cleanPhone,
         phoneVerified: u.phoneVerified !== undefined ? u.phoneVerified : true,
         loginCount: u.loginCount || 1,
         lastLoginAt: u.lastLoginAt || u.registeredAt || new Date().toISOString(),
         registeredAt: u.registeredAt || new Date().toISOString(),
-        lastAuthMethod: u.lastAuthMethod || "Mobile OTP",
-        // Permanent One-Time Automated Onboarding Call Safeguards
+        lastAuthMethod: u.lastAuthMethod || 'Email OTP',
         onboarding_call_eligible: u.onboarding_call_eligible !== undefined ? u.onboarding_call_eligible : (u.role !== 'worker'),
         onboarding_call_status: u.onboarding_call_status || (u.loginCount > 1 ? 'completed' : 'pending'),
         onboarding_call_initiated_at: u.onboarding_call_initiated_at || null,
@@ -270,30 +281,20 @@ export function AppProvider({ children }) {
   }, []);
 
 
-  // Login Activity & Security Audit Trail (Audio: Dedicated admin view of all user logins & registrations)
+  // Login Activity & Security Audit Trail (Real events only)
   const [loginAuditTrail, setLoginAuditTrail] = useState(() => {
     const saved = localStorage.getItem('karthix_login_audit');
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((x) => x?.id !== 'LOG-1001' && x?.userEmail !== 'contact@almostfriends.in');
+        }
       } catch (e) {
         console.error("Failed to parse login audit", e);
       }
     }
-    return [
-      {
-        id: "LOG-1001",
-        userId: "usr_client_101",
-        userName: "Rahul Sharma",
-        userEmail: "contact@almostfriends.in",
-        userPhone: "+91 98490 12345",
-        authMethod: "Mobile OTP (Verified)",
-        status: "Success",
-        phoneVerified: true,
-        timestamp: "2026-10-22T19:35:00Z",
-        ipAddress: "127.0.0.1 (Local Session)"
-      }
-    ];
+    return [];
   });
 
   useEffect(() => {
@@ -361,32 +362,50 @@ export function AppProvider({ children }) {
     };
   });
 
-  // Orders / Projects (Persisted with phone sanitization)
+  // Orders / Projects (Real orders only — purges demo KX-2026-001 & duplicates)
   const [orders, setOrders] = useState(() => {
     const saved = localStorage.getItem('karthix_orders');
-    if (!saved) return SEED_PROJECTS;
+    if (!saved) return [];
     try {
       const parsed = JSON.parse(saved);
-      // Clean out any founder phone numbers accidentally assigned to client orders
-      return parsed.map(o => {
-        const cleanPhone = (o.customerPhone || '').replace(/[^0-9]/g, '');
-        if (cleanPhone === '919177164536' || cleanPhone === '9177164536') {
-          if (o.customerEmail === 'contact@almostfriends.in') {
-            return { ...o, customerPhone: '+91 98490 12345' };
+      if (!Array.isArray(parsed)) return [];
+      const seen = new Set();
+      return parsed
+        .filter((o) => {
+          if (!o?.id || o.id === 'KX-2026-001' || o.customerEmail === 'contact@almostfriends.in') return false;
+          if (seen.has(o.id)) return false;
+          seen.add(o.id);
+          return true;
+        })
+        .map((o) => {
+          const cleanPhone = (o.customerPhone || '').replace(/[^0-9]/g, '');
+          if (cleanPhone === '919177164536' || cleanPhone === '9177164536') {
+            return { ...o, customerPhone: '' };
           }
-          return { ...o, customerPhone: '' }; // Client or admin will provide actual phone
-        }
-        return o;
-      });
-    } catch (e) {
-      return SEED_PROJECTS;
+          return o;
+        });
+    } catch {
+      return [];
     }
   });
 
-  // Enquiries / Leads (Persisted)
+  // Enquiries / Leads (Real leads only — purges demo LEAD-101 & duplicates)
   const [enquiries, setEnquiries] = useState(() => {
     const saved = localStorage.getItem('karthix_enquiries');
-    return saved ? JSON.parse(saved) : SEED_ENQUIRIES;
+    if (!saved) return [];
+    try {
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return [];
+      const seen = new Set();
+      return parsed.filter((e) => {
+        if (!e?.id || e.id === 'LEAD-101' || e.email === 'vikram@reddyfoods.in') return false;
+        if (seen.has(e.id)) return false;
+        seen.add(e.id);
+        return true;
+      });
+    } catch {
+      return [];
+    }
   });
 
   const refreshCatalog = async (includeDisabled = false) => {

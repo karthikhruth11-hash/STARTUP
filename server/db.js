@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { PRICING_PLANS, ADDONS_DATA, SEED_PROJECTS, SEED_ENQUIRIES, SEED_CLIENTS } from '../src/data/plansData.js';
+import { PRICING_PLANS, ADDONS_DATA } from '../src/data/plansData.js';
 import { SERVICES_DATA } from '../src/data/servicesData.js';
 import { TEMPLATES_DATA } from '../src/data/templatesData.js';
 import { BUSINESS_CONFIG } from '../src/config/businessConfig.js';
@@ -404,121 +404,38 @@ function seedDatabaseIfNeeded(db) {
     });
   }
 
-  const userCount = db.prepare('SELECT COUNT(*) as cnt FROM users').get().cnt;
-  if (userCount === 0) {
-    const stmt = db.prepare(`
-      INSERT INTO users (
-        id, name, email, phone, password_hash, company, role, worker_id, department,
-        status, is_verified, phone_verified, extra_json, created_at, last_login_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-      SEED_CLIENTS.forEach((u) => {
-      const isWorkerSeed = u.role === 'worker' || Boolean(u.workerId);
-      stmt.run(
-        u.id,
-        u.name,
-        u.email.toLowerCase(),
-        u.phone || '',
-        hashPassword(u.password || 'password123'),
-        u.company || 'Individual',
-        'USER',
-        u.workerId || null,
-        u.department || null,
-        u.status || 'Active',
-        u.isVerified ? 1 : 0,
-        u.phoneVerified !== false ? 1 : 0,
-        JSON.stringify({ totalOrders: u.totalOrders || 0, approvedAt: u.approvedAt || null, staffWorker: isWorkerSeed }),
-        u.registeredAt || now,
-        u.registeredAt || now
-      );
-    });
-  }
+  // Purge known legacy dummy/demo seed accounts and duplicate records safely.
+  // Preserves all genuine registrations, founder accounts, orders, and leads.
+  try {
+    const seedEmails = [
+      'contact@almostfriends.in',
+      'suresh.support@kavron.com',
+      'ananya.rao@gmail.com',
+      'vikram@reddyfoods.in'
+    ];
+    const seedEmailPlaceholders = seedEmails.map(() => '?').join(', ');
+    db.prepare(`DELETE FROM users WHERE id IN ('usr_client_101', 'usr_wrk_101', 'usr_wrk_102') OR LOWER(email) IN (${seedEmailPlaceholders}) OR worker_id IN ('KAV-WRK-101', 'KAV-WRK-102')`).run(...seedEmails);
+    db.prepare(`DELETE FROM employees WHERE id IN ('KAV-WRK-101', 'KAV-WRK-102') OR LOWER(email) IN (${seedEmailPlaceholders})`).run(...seedEmails);
+    db.prepare(`DELETE FROM orders WHERE id = 'KX-2026-001' OR LOWER(customer_email) IN (${seedEmailPlaceholders})`).run(...seedEmails);
+    db.prepare(`DELETE FROM enquiries WHERE id = 'LEAD-101' OR LOWER(email) IN (${seedEmailPlaceholders})`).run(...seedEmails);
+    db.prepare(`DELETE FROM sessions WHERE LOWER(email) IN (${seedEmailPlaceholders})`).run(...seedEmails);
 
-  const orderCount = db.prepare('SELECT COUNT(*) as cnt FROM orders').get().cnt;
-  if (orderCount === 0) {
-    const stmt = db.prepare(`
-      INSERT INTO orders (
-        id, customer_email, customer_name, customer_phone, project_name, package_id,
-        service_slug, template_id, plan_name, addon_ids_json, base_amount_inr,
-        addons_amount_inr, discount_amount_inr, total_amount_inr, total_amount_usd,
-        advance_rate, advance_amount_inr, advance_amount_usd, balance_remaining_inr,
-        balance_remaining_usd, payment_method, payment_status, payment_reference,
-        utr_number, payer_name, payment_proof, gateway_order_id, gateway_payment_id,
-        status, progress_percent, verification_note, requirements_json, milestones_json,
-        order_date, estimated_completion, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    SEED_PROJECTS.forEach((o) => {
-      const totalInr = o.totalAmountInr || 9999;
-      const totalUsd = o.totalAmount || 119;
-      const advRate = o.advanceRate || 30;
-      const advInr = o.advanceAmountInr || Math.round((totalInr * advRate) / 100);
-      const advUsd = o.advanceAmount || Math.round((totalUsd * advRate) / 100);
-      stmt.run(
-        o.id,
-        (o.customerEmail || '').toLowerCase(),
-        o.customerName,
-        o.customerPhone || '',
-        o.projectName,
-        'plan-professional',
-        'website-development',
-        o.templateId || 'custom',
-        o.plan || 'Business Growth',
-        '[]',
-        totalInr,
-        0,
-        0,
-        totalInr,
-        totalUsd,
-        advRate,
-        advInr,
-        advUsd,
-        totalInr - advInr,
-        totalUsd - advUsd,
-        'upi_qr',
-        'verified',
-        `TXN-${o.id}`,
-        o.utrNumber || '',
-        o.payerName || o.customerName,
-        o.paymentProofScreenshot || null,
-        null,
-        null,
-        o.status,
-        o.progressPercent || 40,
-        o.verificationNote || '',
-        JSON.stringify(o.requirements || {}),
-        JSON.stringify(o.milestones || []),
-        o.orderDate || now.split('T')[0],
-        o.estimatedCompletion || now.split('T')[0],
-        now,
-        now
+    // Prevent/clean duplicate user rows by normalized email (keep newest)
+    db.exec(`
+      DELETE FROM users
+      WHERE rowid NOT IN (
+        SELECT MAX(rowid) FROM users GROUP BY LOWER(TRIM(email))
       );
-    });
-  }
-
-  const enqCount = db.prepare('SELECT COUNT(*) as cnt FROM enquiries').get().cnt;
-  if (enqCount === 0) {
-    const stmt = db.prepare(`
-      INSERT INTO enquiries (id, name, email, phone, company, project_type_json, budget, timeline, description, status, date, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    SEED_ENQUIRIES.forEach((e) => {
-      stmt.run(
-        e.id,
-        e.name,
-        e.email,
-        e.phone || '',
-        e.company || 'Individual',
-        JSON.stringify(e.projectType || []),
-        e.budget || '',
-        e.timeline || '',
-        e.description || '',
-        e.status || 'New',
-        e.date || now.split('T')[0],
-        now
+      DELETE FROM employees
+      WHERE rowid NOT IN (
+        SELECT MAX(rowid) FROM employees GROUP BY LOWER(TRIM(email))
       );
-    });
-  }
+      DELETE FROM enquiries
+      WHERE rowid NOT IN (
+        SELECT MAX(rowid) FROM enquiries GROUP BY LOWER(TRIM(email)), LOWER(TRIM(description))
+      );
+    `);
+  } catch { /* ignore if optional columns absent on first init */ }
 }
 
 // ============================================================================
@@ -1783,6 +1700,26 @@ export function updateWorkerStatusInDb(id, { status, workerId, department }, act
 
 export function createEnquiryInDb(payload, dbPath = null) {
   const db = getDb(dbPath);
+  const cleanEmail = String(payload.email || '').trim().toLowerCase();
+  const cleanDesc = String(payload.description || '').trim();
+  const existingDup = cleanEmail
+    ? db.prepare(`SELECT * FROM enquiries WHERE LOWER(TRIM(email)) = ? AND LOWER(TRIM(description)) = ? ORDER BY created_at DESC LIMIT 1`).get(cleanEmail, cleanDesc.toLowerCase())
+    : null;
+  if (existingDup) {
+    return {
+      id: existingDup.id,
+      name: existingDup.name,
+      email: existingDup.email,
+      phone: existingDup.phone,
+      company: existingDup.company,
+      projectType: JSON.parse(existingDup.project_type_json || '[]'),
+      budget: existingDup.budget,
+      timeline: existingDup.timeline,
+      description: existingDup.description,
+      status: existingDup.status,
+      date: existingDup.date
+    };
+  }
   const id = `LEAD-${crypto.randomInt(100, 999)}`;
   const now = new Date().toISOString();
   const date = now.split('T')[0];

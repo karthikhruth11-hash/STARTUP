@@ -6713,33 +6713,34 @@ export default function AdminDashboard() {
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
-              {[
-                { time: "2026-10-22 17:05:12", event: "Admin master passkey verified for Karthik C. (karthikhruth@gmail.com)", level: "AUTH_SUCCESS", color: "#10b981" },
-                { time: "2026-10-22 16:45:20", event: "UPI Advance Verification desk accessed: UTR checks validated", level: "PAYMENT_SEC", color: "#6366f1" },
-                { time: "2026-10-22 15:20:10", event: "Order KX-2026-9421 advanced to 'In Development' (50%)", level: "ORDER_UPDATE", color: "#06b6d4" },
-                { time: "2026-10-22 14:45:00", event: "Inbound scope lead LEAD-101 logged from Hayes Orthopedic Institute", level: "LEAD_IN", color: "#f59e0b" },
-                { time: "2026-10-22 13:12:44", event: "Brand identity configuration synchronized to local cache", level: "CONFIG_SYNC", color: "#06b6d4" },
-                { time: "2026-10-22 11:00:19", event: "Automated vulnerability scan completed: 0 issues found", level: "SEC_PASS", color: "#10b981" }
-              ].map((log, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    padding: '0.75rem 1rem',
-                    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid rgba(255, 255, 255, 0.05)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-                    <span style={{ color: log.color, fontWeight: 700 }}>[{log.level}]</span>
-                    <span style={{ color: '#fff' }}>{log.event}</span>
-                  </div>
-                  <span style={{ color: 'var(--text-dim)' }}>{log.time}</span>
+              {(auditLogs || []).length === 0 ? (
+                <div style={{ padding: '1rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(255, 255, 255, 0.02)', border: '1px solid rgba(255, 255, 255, 0.05)', color: 'var(--text-muted)' }}>
+                  No audit events recorded yet. Live server authentication, approval, and order events will appear here automatically.
                 </div>
-              ))}
+              ) : (
+                auditLogs.map((log, idx) => (
+                  <div
+                    key={log.id || idx}
+                    style={{
+                      padding: '0.75rem 1rem',
+                      backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid rgba(255, 255, 255, 0.05)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '1rem',
+                      flexWrap: 'wrap'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                      <span style={{ color: '#38bdf8', fontWeight: 700 }}>[{log.action}]</span>
+                      <span style={{ color: '#fff' }}>{log.actor_email}: {log.details}</span>
+                    </div>
+                    <span style={{ color: 'var(--text-dim)' }}>{log.timestamp}</span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}
