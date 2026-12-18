@@ -232,27 +232,27 @@ export function getAdminNavigationGroups(counts = {}) {
       items: [
         {
           id: 'recruitment-system',
-          label: 'Recruitment, External Exams & IST Interviews',
-          badge: 'Hiring OS',
+          label: 'Recruitment, Exams & Live Interviews',
+          badge: 'Hiring',
           badgeTone: 'amber',
-          shortDesc: '10-stage candidate pipeline: review profiles & resumes, share external exam links & confirm results, approve & schedule IST video interviews, record 7-category evaluations & activate employees.',
-          steps: ['Review candidate profile & shortlist', 'Assign external exam link -> Approve & schedule IST Zoom/Meet interview -> Activate employee']
+          shortDesc: '1) Approve & shortlist candidates -> 2) Assign external exam links & record scores -> 3) Share interview date & live link -> 4) Select & activate employee access.',
+          steps: ['Approve & shortlist candidate -> Assign Exam link', 'Confirm exam result -> Share interview date & live link -> Activate employee']
         },
         {
           id: 'training-academy',
-          label: 'Training Academy, Zoom Classes & Tasks',
+          label: 'Training Classes, Materials & Tasks',
           badge: 'Founder-Led',
           badgeTone: 'emerald',
-          shortDesc: 'Coordinate Zoom live classes, publish study materials & external learning resources, assign employee tasks & review submissions, and publish company announcements.',
-          steps: ['Schedule Zoom class link & publish study materials', 'Assign employee tasks & broadcast company announcements']
+          shortDesc: 'Share Zoom live class links, upload study resources, assign employee tasks, and post company announcements for selected employees.',
+          steps: ['Publish Zoom classes & study materials', 'Assign tasks & company announcements']
         },
         {
           id: 'workers',
           label: 'Staff & Worker Approvals',
           badge: pendingWorkersCount > 0 ? `${pendingWorkersCount} Pending` : String(allWorkersCount),
           badgeTone: pendingWorkersCount > 0 ? 'amber' : 'neutral',
-          shortDesc: 'Approve OTP-verified worker applications, issue official Worker IDs (KAV-WRK-xxx), and grant Employee Workspace access.',
-          steps: ['Verify worker email/phone OTP badge', 'Assign Worker ID & click Approve to auto-enable their Employee Portal']
+          shortDesc: 'Approve OTP-verified staff applications, issue Worker IDs, and manage active staff status.',
+          steps: ['Review pending staff account requests', 'Approve or deactivate staff access']
         },
         {
           id: 'lifecycle-employees',

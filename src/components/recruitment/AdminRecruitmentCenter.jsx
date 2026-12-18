@@ -357,15 +357,14 @@ export default function AdminRecruitmentCenter() {
         <EnterpriseStatCard label="Active Employees" value={stats.activeEmployees ?? employees.length} hint={`${stats.upcomingClasses ?? 0} classes • ${stats.pendingTasks ?? 0} tasks`} icon={Users} tone="emerald" />
       </div>
 
-      {/* Section Sub-Navigation */}
+      {/* Step-by-Step Recruitment Navigation */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
           {[
-            { id: 'pipeline', label: `1. Candidates & Pipeline (${apps.length})`, icon: ShieldCheck },
-            { id: 'exams', label: `2. External Exam Links (${examsData.exams.length})`, icon: ExternalLink },
-            { id: 'interviews', label: `3. IST Interviews & Evaluation (${interviews.length})`, icon: Video },
-            { id: 'directory', label: `4. Employee Directory (${employees.length})`, icon: Users },
-            { id: 'telemetry', label: `5. Email Outbox, Audit & DB Health`, icon: Database }
+            { id: 'pipeline', label: `1. Candidates & Approval (${apps.length})`, icon: ShieldCheck },
+            { id: 'exams', label: `2. Assign External Exam (${examsData.exams.length})`, icon: ExternalLink },
+            { id: 'interviews', label: `3. Live Interviews IST (${interviews.length})`, icon: Video },
+            { id: 'directory', label: `4. Hired Employees (${employees.length})`, icon: Users }
           ].map((t) => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -504,10 +503,9 @@ export default function AdminRecruitmentCenter() {
                     onChange={(e) => setStageNote(e.target.value)}
                   />
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
-                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'UNDER_REVIEW')} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.73rem' }}>Under Review</button>
-                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SHORTLISTED')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.73rem' }}>Shortlist Candidate</button>
-                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'INTERVIEW_APPROVED')} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.73rem' }}>Approve for Interview</button>
-                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SELECTED')} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.73rem' }}>Mark Selected</button>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SHORTLISTED')} className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.73rem' }}>1. Approve &amp; Shortlist (Unlock Exam)</button>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'INTERVIEW_APPROVED')} className="kav-ent-btn kav-ent-btn-cyan" style={{ fontSize: '0.73rem' }}>2. Approve for Live Interview</button>
+                    <button disabled={busy} type="button" onClick={() => handleStageTransition(selectedApp.id, 'SELECTED')} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.73rem' }}>3. Mark Selected</button>
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                     <input
@@ -522,8 +520,8 @@ export default function AdminRecruitmentCenter() {
                   </div>
                 </div>
 
-                {/* Single-Account Candidate -> Employee Activation */}
-                {selectedApp.workflowStage !== 'HIRED' && (
+                {/* Single-Account Candidate -> Employee Activation (ONLY after interview completed or selected) */}
+                {['INTERVIEW_COMPLETED', 'SELECTED'].includes(selectedApp.workflowStage) && (
                   <div className="kav-ent-card-soft" style={{ borderColor: 'rgba(16, 185, 129, 0.35)' }}>
                     <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#6ee7b7', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                       <UserCheck size={15} /> Final Approval: Activate Official KAVRON Employee Account (Single-Account Upgrade)
@@ -590,9 +588,11 @@ export default function AdminRecruitmentCenter() {
               <EnterpriseField label="Instructions">
                 <textarea rows={2} className="kav-ent-textarea" value={examForm.instructions} onChange={(e) => setExamForm((p) => ({ ...p, instructions: e.target.value }))} />
               </EnterpriseField>
-              <EnterpriseField label="Select Eligible Candidates (check to assign)">
+              <EnterpriseField label="Select Approved & Shortlisted Candidates *">
                 <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.35rem', padding: '0.5rem', borderRadius: '10px', border: '1px solid rgba(148,163,184,0.2)' }}>
-                  {apps.map((a) => (
+                  {apps.filter((a) => !['APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED'].includes(a.workflowStage)).length === 0 ? (
+                    <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>No shortlisted candidates yet. Approve &amp; shortlist candidates in Step 1 first.</div>
+                  ) : apps.filter((a) => !['APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED'].includes(a.workflowStage)).map((a) => (
                     <label key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.76rem', color: '#e2e8f0', cursor: 'pointer' }}>
                       <input
                         type="checkbox"
@@ -683,16 +683,16 @@ export default function AdminRecruitmentCenter() {
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.25fr)', gap: '1rem', alignItems: 'start' }}>
           <EnterpriseCard title="Schedule Video Interview (Asia/Kolkata IST)" subtitle="Requires Admin Interview Approval & checks IST slot conflicts automatically.">
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <EnterpriseField label="Select Candidate *">
+              <EnterpriseField label="Select Interview-Approved Candidate *">
                 <select
                   className="kav-ent-select"
                   value={scheduleForm.applicationId}
                   onChange={(e) => setScheduleForm((p) => ({ ...p, applicationId: e.target.value }))}
                 >
-                  <option value="">-- Choose Candidate --</option>
-                  {apps.map((a) => (
+                  <option value="">-- Choose Shortlisted Candidate --</option>
+                  {apps.filter((a) => a.interview_approved || ['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED'].includes(a.workflowStage)).map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.full_name} ({a.id}) — {a.interview_approved ? 'APPROVED' : `NOT APPROVED (${a.workflowStage})`}
+                      {a.full_name} ({a.id}) — {a.workflowStage}
                     </option>
                   ))}
                 </select>

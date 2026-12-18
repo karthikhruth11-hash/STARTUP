@@ -1,18 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Award,
-  BookOpen,
-  CheckCircle2,
-  ClipboardCheck,
-  GraduationCap,
   RefreshCw,
   Search,
   ShieldCheck,
-  TrendingUp,
   UserCheck,
   UserX,
-  Users,
-  Video
+  Users
 } from 'lucide-react';
 import { apiRequest } from '../../utils/apiClient';
 import {
@@ -30,7 +23,6 @@ export default function AdminEmployeesEnterprisePanel({ onActionCompleted }) {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('ALL');
-  const [desigFilter, setDesigFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -51,14 +43,18 @@ export default function AdminEmployeesEnterprisePanel({ onActionCompleted }) {
     loadOverview();
   }, [loadOverview]);
 
-  const handleAccountAction = async (target, action, extra = {}) => {
+  const handleAccountAction = async (emp, action) => {
+    if (!emp?.userId) {
+      setError('This staff entry does not have an active user account yet. Approve candidate via Recruitment first.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await apiRequest(`/api/admin/employees/${encodeURIComponent(target)}/account-action`, {
+      await apiRequest(`/api/admin/employees/${encodeURIComponent(emp.userId)}/account-action`, {
         method: 'POST',
-        body: JSON.stringify({ action, ...extra })
+        body: JSON.stringify({ action })
       });
       setNotice(`Account updated cleanly (${action}).`);
       await loadOverview();
@@ -75,83 +71,70 @@ export default function AdminEmployeesEnterprisePanel({ onActionCompleted }) {
   const stats = data?.stats || {};
   const directory = data?.directory || [];
   const departments = Array.from(new Set(directory.map((d) => d.department).filter(Boolean)));
-  const designations = Array.from(new Set(directory.map((d) => d.designation).filter(Boolean)));
 
   const filtered = directory.filter((emp) => {
     const q = search.trim().toLowerCase();
     const matchSearch = !q || emp.name?.toLowerCase().includes(q) || emp.email?.toLowerCase().includes(q) || emp.employeeId?.toLowerCase().includes(q);
     const matchDept = deptFilter === 'ALL' || emp.department === deptFilter;
-    const matchDesig = desigFilter === 'ALL' || emp.designation === desigFilter;
     const matchStatus = statusFilter === 'ALL' || emp.status === statusFilter;
-    return matchSearch && matchDept && matchDesig && matchStatus;
+    return matchSearch && matchDept && matchStatus;
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', marginBottom: '2rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem', marginBottom: '2rem' }}>
       <EnterpriseCard
-        badge={<EnterpriseBadge tone="cyan"><Users size={12} /> Enterprise HR, Training & Exam Overview</EnterpriseBadge>}
-        title="Unified Employee Directory, Approvals & Performance Telemetry"
-        subtitle="Real-time SQLite aggregations across employee registrations, accounts, examinations, live classes, and training tracks."
+        badge={<EnterpriseBadge tone="cyan"><Users size={12} /> Staff &amp; Approvals</EnterpriseBadge>}
+        title="Staff & Worker Account Approvals"
+        subtitle="Review registered staff accounts, approve eligible access, or deactivate inactive members."
         actions={
           <button type="button" onClick={loadOverview} className="kav-ent-btn kav-ent-btn-ghost">
-            <RefreshCw size={14} /> Refresh Overview
+            <RefreshCw size={14} /> Refresh
           </button>
         }
       >
         <div className="kav-ent-grid-auto">
-          <EnterpriseStatCard label="Total Employees & Staff" value={stats.totalEmployees ?? 0} hint={`${stats.activeEmployees ?? 0} active`} icon={Users} tone="blue" />
-          <EnterpriseStatCard label="Pending Registrations" value={stats.pendingRegistrations ?? 0} hint={`${stats.approvedEmployees ?? 0} approved • ${stats.rejectedRegistrations ?? 0} rejected`} icon={ShieldCheck} tone="amber" />
-          <EnterpriseStatCard label="Examinations" value={stats.totalExams ?? 0} hint={`${stats.upcomingExams ?? 0} published • ${stats.completedExams ?? 0} submitted`} icon={ClipboardCheck} tone="violet" />
-          <EnterpriseStatCard label="Scheduled Classes" value={stats.scheduledClasses ?? 0} hint={`${stats.activeTrainingPrograms ?? 0} active tracks`} icon={Video} tone="cyan" />
-          <EnterpriseStatCard label="Avg Performance" value={`${stats.avgEmployeePerformance ?? 0}%`} hint="Evaluated exam average" icon={TrendingUp} tone="emerald" />
+          <EnterpriseStatCard label="Total Staff" value={stats.totalEmployees ?? 0} hint={`${stats.activeEmployees ?? 0} active`} icon={Users} tone="blue" />
+          <EnterpriseStatCard label="Pending Approvals" value={stats.pendingRegistrations ?? 0} hint={`${stats.approvedEmployees ?? 0} approved • ${stats.rejectedRegistrations ?? 0} rejected`} icon={ShieldCheck} tone="amber" />
+          <EnterpriseStatCard label="Active Accounts" value={stats.activeEmployees ?? 0} hint="Verified staff access" icon={UserCheck} tone="emerald" />
         </div>
       </EnterpriseCard>
 
       <EnterpriseToast type="error" message={error} onDismiss={() => setError('')} />
       <EnterpriseToast type="success" message={notice} onDismiss={() => setNotice('')} />
 
-      {/* Search & Filters */}
-      <EnterpriseCard title={`Employee & Candidate Directory (${filtered.length})`}>
+      <EnterpriseCard title={`Staff Directory (${filtered.length})`}>
         <div className="kav-ent-grid-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', marginBottom: '1rem' }}>
-          <div style={{ position: 'relative' }}>
-            <input
-              className="kav-ent-input"
-              placeholder="Search name, email, EMP ID..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          <input
+            className="kav-ent-input"
+            placeholder="Search name, email, EMP ID..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
           <select className="kav-ent-select" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
             <option value="ALL">All Departments</option>
             {departments.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <select className="kav-ent-select" value={desigFilter} onChange={(e) => setDesigFilter(e.target.value)}>
-            <option value="ALL">All Designations</option>
-            {designations.map((d) => <option key={d} value={d}>{d}</option>)}
           </select>
           <select className="kav-ent-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="ALL">All Statuses</option>
             <option value="Active">Active</option>
             <option value="Pending Approval">Pending Approval</option>
             <option value="Rejected">Rejected</option>
-            <option value="Suspended">Deactivated / Suspended</option>
+            <option value="Suspended">Deactivated</option>
           </select>
         </div>
 
         {filtered.length === 0 ? (
-          <EnterpriseEmptyState icon={Search} title="No Matching Employees" description="Adjust search filters or approve pending registrations below." />
+          <EnterpriseEmptyState icon={Search} title="No Matching Staff" description="Adjust search filters or approve pending registrations below." />
         ) : (
           <div className="kav-ent-table-wrap">
             <table className="kav-ent-table">
               <thead>
                 <tr>
-                  <th>Employee</th>
-                  <th>ID & Role</th>
-                  <th>Dept & Designation</th>
+                  <th>Name &amp; Email</th>
+                  <th>Employee ID</th>
+                  <th>Department &amp; Role</th>
                   <th>Status</th>
-                  <th>Training & Exams</th>
-                  <th>Attendance</th>
-                  <th>Admin Actions</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -175,34 +158,19 @@ export default function AdminEmployeesEnterprisePanel({ onActionCompleted }) {
                       </EnterpriseBadge>
                     </td>
                     <td>
-                      <div style={{ fontSize: '0.75rem' }}>
-                        {emp.assignedTrack ? emp.assignedTrack.replace(/_/g, ' ') : 'Unassigned'}
-                        {emp.seatNumber ? ` (#${emp.seatNumber})` : ''}
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-                        Exams: {emp.examAttemptsCount} {emp.avgExamPercentage !== null ? `(${emp.avgExamPercentage}%)` : ''}
-                      </div>
-                    </td>
-                    <td>{emp.attendedClassesCount} classes</td>
-                    <td>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
                         {emp.userId && emp.status !== 'Active' && (
-                          <button type="button" disabled={busy} onClick={() => handleAccountAction(emp.userId, 'APPROVE')} className="kav-ent-btn kav-ent-btn-emerald" style={{ padding: '0.3rem 0.6rem', fontSize: '0.72rem' }}>
+                          <button type="button" disabled={busy} onClick={() => handleAccountAction(emp, 'APPROVE')} className="kav-ent-btn kav-ent-btn-emerald" style={{ padding: '0.3rem 0.6rem', fontSize: '0.72rem' }}>
                             <UserCheck size={12} /> Approve
                           </button>
                         )}
                         {emp.userId && emp.status === 'Active' && (
-                          <button type="button" disabled={busy} onClick={() => handleAccountAction(emp.userId, 'DEACTIVATE')} className="kav-ent-btn kav-ent-btn-danger" style={{ padding: '0.3rem 0.6rem', fontSize: '0.72rem' }}>
+                          <button type="button" disabled={busy} onClick={() => handleAccountAction(emp, 'DEACTIVATE')} className="kav-ent-btn kav-ent-btn-danger" style={{ padding: '0.3rem 0.6rem', fontSize: '0.72rem' }}>
                             <UserX size={12} /> Deactivate
                           </button>
                         )}
-                        {emp.userId && (
-                          <button type="button" disabled={busy} onClick={() => handleAccountAction(emp.userId, 'ASSIGN_TRACK', { trackLevel: 'BASICS_TRAINING' })} className="kav-ent-btn kav-ent-btn-cyan" style={{ padding: '0.3rem 0.6rem', fontSize: '0.72rem' }}>
-                            <GraduationCap size={12} /> Assign Track
-                          </button>
-                        )}
                         <button type="button" onClick={() => setSelectedEmp(emp)} className="kav-ent-btn kav-ent-btn-ghost" style={{ padding: '0.3rem 0.6rem', fontSize: '0.72rem' }}>
-                          Profile
+                          View Profile
                         </button>
                       </div>
                     </td>
@@ -225,7 +193,6 @@ export default function AdminEmployeesEnterprisePanel({ onActionCompleted }) {
               <div><strong>Qualification:</strong> {selectedEmp.qualification || 'N/A'}</div>
               <div><strong>Experience:</strong> {selectedEmp.experienceLevel || 'N/A'}</div>
               <div><strong>Skills:</strong> {(selectedEmp.skills || []).join(', ') || 'None specified'}</div>
-              <div><strong>Readiness Score:</strong> {selectedEmp.overallReadiness !== null ? `${selectedEmp.overallReadiness}/100` : 'Not evaluated'}</div>
             </div>
           </div>
         )}
