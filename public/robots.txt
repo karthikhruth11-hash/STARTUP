@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://karvan-startup.vercel.app/sitemap.xml

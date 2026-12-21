@@ -15,7 +15,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|google[a-z0-9]+\\.html).*)",
+      "source": "/((?!api/|google[a-z0-9]+\\.html|sitemap\\.xml|robots\\.txt).*)",
       "destination": "/index.html"
     }
   ]
