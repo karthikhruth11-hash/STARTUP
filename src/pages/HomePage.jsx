@@ -168,8 +168,7 @@ export default function HomePage() {
                   marginBottom: '1.35rem',
                   color: '#0F172A'
                 }}>
-                  Engineering Websites, Apps &amp;{' '}
-                  <span className="gradient-brand-light">AI Systems Built to Scale.</span>
+                  KAVRON — Beyond Limits
                 </h1>
 
                 <p style={{
@@ -179,7 +178,7 @@ export default function HomePage() {
                   maxWidth: '580px',
                   marginBottom: '2rem'
                 }}>
-                  KAVRON designs and builds high-performance corporate websites, full-stack web applications, mobile apps, and autonomous 24/7 AI solutions. Engineered by <strong style={{ color: '#0F172A' }}>Lead Architect Karthik C.</strong> with 100% source code ownership.
+                  An Innovative AI-Powered Technology Platform
                 </p>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem', marginBottom: '2rem' }}>
