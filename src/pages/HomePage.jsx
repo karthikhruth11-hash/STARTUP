@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import HomePageHeroCopy from '../components/HomePageHeroCopy';
 import { BUSINESS_CONFIG } from '../config/businessConfig';
 import { COMPLETED_PROJECTS } from '../data/completedProjectsData';
 import { SERVICES_DATA } from '../data/servicesData';
@@ -160,27 +161,7 @@ export default function HomePage() {
                   <Sparkles size={13} color="#C8A24A" /> KAVRON • International Digital Engineering Studio
                 </div>
 
-                <h1 style={{
-                  fontSize: 'clamp(2.35rem, 4.6vw, 3.75rem)',
-                  fontWeight: 800,
-                  letterSpacing: '-0.03em',
-                  lineHeight: 1.09,
-                  marginBottom: '1.35rem',
-                  color: '#0F172A'
-                }}>
-                  Engineering Websites, Apps &amp;{' '}
-                  <span className="gradient-brand-light">AI Systems Built to Scale.</span>
-                </h1>
-
-                <p style={{
-                  fontSize: 'clamp(1rem, 1.5vw, 1.12rem)',
-                  color: '#475569',
-                  lineHeight: 1.7,
-                  maxWidth: '580px',
-                  marginBottom: '2rem'
-                }}>
-                  KAVRON designs and builds high-performance corporate websites, full-stack web applications, mobile apps, and autonomous 24/7 AI solutions. Engineered by <strong style={{ color: '#0F172A' }}>Lead Architect Karthik C.</strong> with 100% source code ownership.
-                </p>
+                <HomePageHeroCopy />
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem', marginBottom: '2rem' }}>
                   <button
