@@ -96,3 +96,42 @@ Before deploying to public production DNS, replace the following placeholders:
 ---
 
 *Engineered with precision for KAVRON • BEYOND LIMITS.*
+# KAVRON — Beyond Limits
+
+### An Innovative AI-Powered Technology Platform
+
+Welcome to **KAVRON**, an innovative technology project founded and developed by **C. Karthik**.
+
+## About KAVRON
+
+KAVRON is a technology platform focused on developing intelligent digital solutions and exploring the possibilities of Artificial Intelligence, software engineering and modern web technologies.
+
+## Founder & Creator
+
+**C. Karthik**
+
+Founder, Creator and Developer of KAVRON.
+
+## Official Website
+
+https://karthikhruth11-hash.github.io/STARTUP/
+
+## Project Information
+
+- **Project Name:** KAVRON
+- **Founder:** C. Karthik
+- **Category:** Artificial Intelligence & Technology
+- **Platform:** Web Application
+- **Hosting:** GitHub Pages
+
+## Our Vision
+
+To build innovative technology solutions that push boundaries, empower people and make digital experiences more intelligent.
+
+## Technology
+
+Explore the technologies and capabilities documented in this repository.
+
+## Connect
+
+Visit the official website to explore KAVRON and its development.
