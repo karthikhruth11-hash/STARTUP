@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
@@ -42,6 +42,47 @@ function MainApp() {
 
   const isAdminUser = Boolean(currentUser && String(currentUser.role || '').toUpperCase() === 'ADMIN');
   const isEmployeeUser = Boolean(currentUser && String(currentUser.role || '').toUpperCase() === 'EMPLOYEE');
+
+  useEffect(() => {
+    const seoMap = {
+      home: {
+        title: 'KAVRON — Beyond Limits | Founded by Karthik C. • Software, Apps & SAGW AI',
+        desc: 'KAVRON — Beyond Limits is a software & AI engineering studio founded by Karthik C., creator of SAGW AI (Safe AI Ground For Work). Custom websites, full-stack web apps, mobile apps & cybersecurity.',
+        path: '/'
+      },
+      about: {
+        title: 'About Karthik C. — Founder of KAVRON (Beyond Limits) & Creator of SAGW AI',
+        desc: 'Meet Karthik C. (B.Tech in Artificial Intelligence), Founder & Lead AI Architect of KAVRON — Beyond Limits and creator of SAGW AI, SECURE Face Recognition, and ShopSphere.',
+        path: '/about'
+      },
+      portfolio: {
+        title: 'Previous Projects & SAGW AI | KAVRON — Beyond Limits by Karthik C.',
+        desc: 'Explore verified previous projects engineered by Karthik C. & KAVRON: SAGW AI (Wednesday Pro Multi-LLM Workspace), SECURE Face Recognition, ShopSphere & Exam Portals.',
+        path: '/portfolio'
+      },
+      services: {
+        title: 'Web, App & AI Engineering Services | KAVRON — Beyond Limits',
+        desc: 'Custom websites, full-stack SaaS platforms, Android/iOS apps, and SAGW AI cognitive integrations engineered directly by Founder Karthik C.',
+        path: '/services'
+      },
+      'ai-studio': {
+        title: 'KAVRON AI Studio & SAGW AI Architecture | Founded by Karthik C.',
+        desc: 'Multi-LLM AI agents, RAG chatbots, and automated workflows built on SAGW AI architecture by Karthik C.',
+        path: '/ai-studio'
+      },
+      careers: {
+        title: 'Careers & Engineering Training | KAVRON — Beyond Limits',
+        desc: 'Apply to KAVRON — Beyond Limits. Common registration, browser exam, interview & founder-led training by Karthik C.',
+        path: '/careers'
+      }
+    };
+    const meta = seoMap[currentPage] || seoMap.home;
+    document.title = meta.title;
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl) descEl.setAttribute('content', meta.desc);
+    const canonEl = document.querySelector('link[rel="canonical"]');
+    if (canonEl) canonEl.setAttribute('href', `https://karvan-startup.vercel.app${meta.path}`);
+  }, [currentPage]);
 
   // Render current active page with strict server-verified route guards
   const renderPage = () => {
