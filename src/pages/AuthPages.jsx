@@ -1013,6 +1013,12 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
     return defaultMode;
   });
 
+  useEffect(() => {
+    if (routeParams?.mode === 'register' || routeParams?.mode === 'login') {
+      setMode(routeParams.mode);
+    }
+  }, [routeParams?.mode]);
+
   // Sign In States
   const [workerIdentifier, setWorkerIdentifier] = useState('');
   const [workerPassword, setWorkerPassword] = useState('');
@@ -1295,7 +1301,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
           </div>
 
           <h1 style={{ fontSize: '1.85rem', fontWeight: 800, color: '#fff', margin: '0 0 0.4rem 0' }}>
-            {mode === 'login' ? 'Staff Desk Sign In' : 'Staff & Worker Application'}
+            {mode === 'login' ? 'Employee Login' : 'Staff Registration'}
           </h1>
           <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: 0, lineHeight: 1.5 }}>
             {mode === 'login' 
@@ -1333,7 +1339,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
               gap: '0.4rem'
             }}
           >
-            <LogIn size={15} /> Staff Sign In
+            <LogIn size={15} /> Employee Login
           </button>
 
           <button
@@ -1354,7 +1360,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
               gap: '0.4rem'
             }}
           >
-            <UserPlus size={15} /> Staff Application
+            <UserPlus size={15} /> Staff Registration
           </button>
         </div>
 

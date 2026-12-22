@@ -28,7 +28,6 @@ export default function Navbar() {
     currencyMode,
     toggleCurrencyMode,
     currentPage, 
-    routeParams,
     navigateTo, 
     currentUser, 
     logout, 
@@ -38,11 +37,6 @@ export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState('');
-  const isEmployeeAuthPage =
-    ['worker-auth', 'staff', 'worker', 'employee'].includes(currentPage) ||
-    routeParams?.portal === 'worker';
-  const isClientAuthPage =
-    ['login', 'client-auth', 'register'].includes(currentPage) && !isEmployeeAuthPage;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -267,22 +261,24 @@ export default function Navbar() {
               </div>
             ) : (
               <>
-                {!isEmployeeAuthPage && (
-                  <button
-                    onClick={() => handleNav('login')}
-                    className="signin-btn"
-                  >
-                    Sign In
-                  </button>
-                )}
-                {!isClientAuthPage && (
-                  <button
-                    onClick={() => handleNav('worker-auth')}
-                    className="signin-btn"
-                  >
-                    Employee Login
-                  </button>
-                )}
+                <button
+                  onClick={() => handleNav('login')}
+                  className="signin-btn"
+                >
+                  Sign In
+                </button>
+                <button
+                  onClick={() => handleNav('worker-auth', { portal: 'worker', mode: 'login' })}
+                  className="signin-btn"
+                >
+                  Employee Login
+                </button>
+                <button
+                  onClick={() => handleNav('register', { portal: 'worker', mode: 'register' })}
+                  className="signin-btn"
+                >
+                  Staff Registration
+                </button>
               </>
             )}
 
@@ -492,39 +488,47 @@ export default function Navbar() {
 
             {/* Footer Auth & Currency */}
             <div className="drawer-footer-controls">
-              {(currentUser || !isEmployeeAuthPage) && (
+              <button
+                onClick={() => handleNav(
+                  currentUser
+                    ? (String(currentUser.role || '').toUpperCase() === 'ADMIN'
+                        ? 'admin'
+                        : String(currentUser.role || '').toUpperCase() === 'EMPLOYEE'
+                          ? 'employee'
+                          : 'dashboard')
+                    : 'login'
+                )}
+                className="drawer-auth-btn"
+              >
+                <User size={15} />
+                <span>
+                  {currentUser
+                    ? (String(currentUser.role || '').toUpperCase() === 'ADMIN'
+                        ? 'Admin Portal'
+                        : String(currentUser.role || '').toUpperCase() === 'EMPLOYEE'
+                          ? 'Employee Portal'
+                          : 'My Dashboard')
+                    : 'Client Login'}
+                </span>
+              </button>
+              {!currentUser && (
                 <button
-                  onClick={() => handleNav(
-                    currentUser
-                      ? (String(currentUser.role || '').toUpperCase() === 'ADMIN'
-                          ? 'admin'
-                          : String(currentUser.role || '').toUpperCase() === 'EMPLOYEE'
-                            ? 'employee'
-                            : 'dashboard')
-                      : 'login'
-                  )}
+                  onClick={() => handleNav('worker-auth', { portal: 'worker', mode: 'login' })}
                   className="drawer-auth-btn"
-                >
-                  <User size={15} />
-                  <span>
-                    {currentUser
-                      ? (String(currentUser.role || '').toUpperCase() === 'ADMIN'
-                          ? 'Admin Portal'
-                          : String(currentUser.role || '').toUpperCase() === 'EMPLOYEE'
-                            ? 'Employee Portal'
-                            : 'My Dashboard')
-                      : 'Client Login'}
-                  </span>
-                </button>
-              )}
-              {!currentUser && !isClientAuthPage && (
-                <button
-                  onClick={() => handleNav('worker-auth')}
-                  className="drawer-auth-btn"
-                  style={{ flex: isEmployeeAuthPage ? '1' : '1 0 100%' }}
+                  style={{ flex: '1 0 100%' }}
                 >
                   <Briefcase size={15} />
                   <span>Employee Login</span>
+                </button>
+              )}
+              {!currentUser && (
+                <button
+                  onClick={() => handleNav('register', { portal: 'worker', mode: 'register' })}
+                  className="drawer-auth-btn"
+                  style={{ flex: '1 0 100%' }}
+                >
+                  <Briefcase size={15} />
+                  <span>Staff Registration</span>
                 </button>
               )}
 
