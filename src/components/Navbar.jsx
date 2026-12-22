@@ -28,6 +28,7 @@ export default function Navbar() {
     currencyMode,
     toggleCurrencyMode,
     currentPage, 
+    routeParams,
     navigateTo, 
     currentUser, 
     logout, 
@@ -37,6 +38,11 @@ export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState('');
+  const isEmployeeAuthPage =
+    ['worker-auth', 'staff', 'worker', 'employee'].includes(currentPage) ||
+    routeParams?.portal === 'worker';
+  const isClientAuthPage =
+    ['login', 'client-auth', 'register'].includes(currentPage) && !isEmployeeAuthPage;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -261,18 +267,22 @@ export default function Navbar() {
               </div>
             ) : (
               <>
-                <button
-                  onClick={() => handleNav('login')}
-                  className="signin-btn"
-                >
-                  Sign In
-                </button>
-                <button
-                  onClick={() => handleNav('worker-auth')}
-                  className="signin-btn"
-                >
-                  Employee Login
-                </button>
+                {!isEmployeeAuthPage && (
+                  <button
+                    onClick={() => handleNav('login')}
+                    className="signin-btn"
+                  >
+                    Sign In
+                  </button>
+                )}
+                {!isClientAuthPage && (
+                  <button
+                    onClick={() => handleNav('worker-auth')}
+                    className="signin-btn"
+                  >
+                    Employee Login
+                  </button>
+                )}
               </>
             )}
 
@@ -482,34 +492,36 @@ export default function Navbar() {
 
             {/* Footer Auth & Currency */}
             <div className="drawer-footer-controls">
-              <button
-                onClick={() => handleNav(
-                  currentUser
-                    ? (String(currentUser.role || '').toUpperCase() === 'ADMIN'
-                        ? 'admin'
-                        : String(currentUser.role || '').toUpperCase() === 'EMPLOYEE'
-                          ? 'employee'
-                          : 'dashboard')
-                    : 'login'
-                )}
-                className="drawer-auth-btn"
-              >
-                <User size={15} />
-                <span>
-                  {currentUser
-                    ? (String(currentUser.role || '').toUpperCase() === 'ADMIN'
-                        ? 'Admin Portal'
-                        : String(currentUser.role || '').toUpperCase() === 'EMPLOYEE'
-                          ? 'Employee Portal'
-                          : 'My Dashboard')
-                    : 'Client Login'}
-                </span>
-              </button>
-              {!currentUser && (
+              {(currentUser || !isEmployeeAuthPage) && (
+                <button
+                  onClick={() => handleNav(
+                    currentUser
+                      ? (String(currentUser.role || '').toUpperCase() === 'ADMIN'
+                          ? 'admin'
+                          : String(currentUser.role || '').toUpperCase() === 'EMPLOYEE'
+                            ? 'employee'
+                            : 'dashboard')
+                      : 'login'
+                  )}
+                  className="drawer-auth-btn"
+                >
+                  <User size={15} />
+                  <span>
+                    {currentUser
+                      ? (String(currentUser.role || '').toUpperCase() === 'ADMIN'
+                          ? 'Admin Portal'
+                          : String(currentUser.role || '').toUpperCase() === 'EMPLOYEE'
+                            ? 'Employee Portal'
+                            : 'My Dashboard')
+                      : 'Client Login'}
+                  </span>
+                </button>
+              )}
+              {!currentUser && !isClientAuthPage && (
                 <button
                   onClick={() => handleNav('worker-auth')}
                   className="drawer-auth-btn"
-                  style={{ flex: '1 0 100%' }}
+                  style={{ flex: isEmployeeAuthPage ? '1' : '1 0 100%' }}
                 >
                   <Briefcase size={15} />
                   <span>Employee Login</span>
