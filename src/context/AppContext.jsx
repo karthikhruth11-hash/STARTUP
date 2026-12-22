@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { TEMPLATES_DATA } from '../data/templatesData';
 import { SERVICES_DATA } from '../data/servicesData';
 import { PRICING_PLANS, ADDONS_DATA } from '../data/plansData';
@@ -454,6 +454,19 @@ export function AppProvider({ children }) {
     setAuthChecked(true);
     return { ok: false, user: null };
   };
+
+  const refreshAdminUsers = useCallback(async () => {
+    if (String(currentUser?.role || '').toUpperCase() !== 'ADMIN') {
+      throw new Error('Administrator authentication is required to refresh registered users.');
+    }
+
+    const usersRes = await apiRequest('/api/admin/users', { method: 'GET' });
+    if (!Array.isArray(usersRes.users)) {
+      throw new Error('The server returned an invalid registered-users response.');
+    }
+    setRegisteredUsers(usersRes.users);
+    return { success: true, count: usersRes.users.length };
+  }, [currentUser]);
 
   const refreshOrdersAndAdminData = async (userObj = currentUser) => {
     if (!userObj) return;
@@ -1743,6 +1756,7 @@ export function AppProvider({ children }) {
       updateAddonItem,
       refreshCatalog,
       refreshSession,
+      refreshAdminUsers,
       refreshOrdersAndAdminData,
       fetchServerQuote,
       createServerOrder,

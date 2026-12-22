@@ -111,6 +111,7 @@ export default function AdminDashboard() {
     logout,
     registeredUsers,
     deleteRegisteredUser,
+    refreshAdminUsers,
     approveWorker,
     rejectWorker,
     loginAuditTrail,
@@ -247,6 +248,44 @@ export default function AdminDashboard() {
   const [workerCustomIds, setWorkerCustomIds] = useState({});
   const [workerDepartmentEdits, setWorkerDepartmentEdits] = useState({});
   const [workerActionNotice, setWorkerActionNotice] = useState('');
+  const [workerRefreshError, setWorkerRefreshError] = useState('');
+
+  useEffect(() => {
+    if (String(currentUser?.role || '').toUpperCase() !== 'ADMIN') return undefined;
+
+    let active = true;
+    let refreshInProgress = false;
+    const refresh = async () => {
+      if (refreshInProgress) return;
+      refreshInProgress = true;
+      try {
+        await refreshAdminUsers();
+        if (active) setWorkerRefreshError('');
+      } catch (err) {
+        if (active) setWorkerRefreshError(err.message || 'Unable to refresh registered users.');
+      } finally {
+        refreshInProgress = false;
+      }
+    };
+
+    refresh();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refresh();
+    }, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [currentUser?.id, currentUser?.role, refreshAdminUsers]);
+
+  const handleRefreshWorkerRegistrations = async () => {
+    setWorkerRefreshError('');
+    try {
+      await refreshAdminUsers();
+    } catch (err) {
+      setWorkerRefreshError(err.message || 'Unable to refresh registered users.');
+    }
+  };
 
   // Live Active OTPs & Dispatch Tracker States (Real-time monitoring for Karthik)
   const [activeOtpsList, setActiveOtpsList] = useState(() => (typeof getActiveOtpsList === 'function' ? getActiveOtpsList() : []));
@@ -1871,7 +1910,15 @@ export default function AdminDashboard() {
             </p>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={handleRefreshWorkerRegistrations}
+              className="btn btn-secondary btn-sm"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              <RefreshCw size={14} /> Refresh Registrations
+            </button>
             <button
               onClick={() => navigateTo('register')}
               className="btn btn-secondary btn-sm"
@@ -1898,6 +1945,18 @@ export default function AdminDashboard() {
           }}>
             <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
             <span>{workerActionNotice}</span>
+          </div>
+        )}
+        {workerRefreshError && (
+          <div role="alert" style={{
+            padding: '0.85rem 1rem',
+            backgroundColor: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            borderRadius: 'var(--radius-md)',
+            color: '#fca5a5',
+            fontSize: '0.85rem'
+          }}>
+            Could not refresh registrations: {workerRefreshError}. Showing the last loaded list.
           </div>
         )}
 

@@ -127,6 +127,7 @@ export default function AdminRecruitmentCenter() {
   const [dirDept, setDirDept] = useState('ALL');
   const [employees, setEmployees] = useState([]);
   const [dirDrafts, setDirDrafts] = useState({});
+  const selectedAppId = selectedApp?.id;
 
   const loadAll = useCallback(async () => {
     try {
@@ -141,19 +142,23 @@ export default function AdminRecruitmentCenter() {
 
       const [ovRes, appsRes, exRes, dirRes] = await Promise.all([
         apiRequest('/api/coordination/admin/overview').catch(() => null),
-        apiRequest(`/api/coordination/admin/applications?${qs.toString()}`).catch(() => ({ applications: [] })),
+        apiRequest(`/api/coordination/admin/applications?${qs.toString()}`),
         apiRequest('/api/coordination/admin/examinations').catch(() => ({ exams: [], assignments: [] })),
         apiRequest(`/api/coordination/admin/directory?${dirQs.toString()}`).catch(() => ({ employees: [] }))
       ]);
 
+      setError('');
       setOverview(ovRes);
-      const list = appsRes?.applications || [];
+      if (!Array.isArray(appsRes?.applications)) {
+        throw new Error('The server returned an invalid application list.');
+      }
+      const list = appsRes.applications;
       setApps(list);
       setExamsData({ exams: exRes?.exams || [], assignments: exRes?.assignments || [] });
       setEmployees(dirRes?.employees || []);
 
-      if (selectedApp) {
-        const refreshed = list.find((a) => a.id === selectedApp.id);
+      if (selectedAppId) {
+        const refreshed = list.find((a) => a.id === selectedAppId);
         if (refreshed) setSelectedApp(refreshed);
       } else if (list.length > 0) {
         setSelectedApp(list[0]);
@@ -163,10 +168,17 @@ export default function AdminRecruitmentCenter() {
     } finally {
       setLoading(false);
     }
-  }, [filters, dirSearch, dirDept, selectedApp?.id]);
+  }, [filters, dirSearch, dirDept, selectedAppId]);
 
   useEffect(() => {
     loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadAll();
+    }, 30_000);
+    return () => window.clearInterval(intervalId);
   }, [loadAll]);
 
   const handleStageTransition = async (appId, targetStage) => {
