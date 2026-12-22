@@ -972,17 +972,34 @@ export function ClientAuthPage({ defaultMode = 'login' }) {
           </form>
         )}
 
-        {/* Separate Client Portal Footer */}
-        <div style={{
-          marginTop: '2rem',
-          paddingTop: '1.25rem',
-          borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-          textAlign: 'center'
-        }}>
-          <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-            Dedicated KAVRON Client Account &amp; Project Tracking Portal
-          </span>
-        </div>
+        {mode === 'login' && (
+          <div style={{
+            marginTop: '2rem',
+            paddingTop: '1.75rem',
+            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+            textAlign: 'center'
+          }}>
+            <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: '0 0 0.65rem' }}>
+              Are you a KAVRON staff member or support operator?
+            </p>
+            <button
+              type="button"
+              onClick={() => navigateTo('worker-auth', { portal: 'worker', mode: 'login' })}
+              style={{
+                padding: 0,
+                border: 'none',
+                background: 'none',
+                color: '#38bdf8',
+                fontSize: '0.9rem',
+                fontWeight: 700,
+                textDecoration: 'underline',
+                cursor: 'pointer'
+              }}
+            >
+              Go to Staff &amp; Worker Portal <ArrowRight size={14} style={{ verticalAlign: 'middle' }} />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

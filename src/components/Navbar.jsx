@@ -9,7 +9,6 @@ import {
   ShieldCheck, 
   Search,
   MessageCircle,
-  Briefcase,
   Layers,
   Zap,
   Globe,
@@ -267,18 +266,6 @@ export default function Navbar() {
                 >
                   Sign In
                 </button>
-                <button
-                  onClick={() => handleNav('worker-auth', { portal: 'worker', mode: 'login' })}
-                  className="signin-btn"
-                >
-                  Employee Login
-                </button>
-                <button
-                  onClick={() => handleNav('register', { portal: 'worker', mode: 'register' })}
-                  className="signin-btn"
-                >
-                  Staff Registration
-                </button>
               </>
             )}
 
@@ -511,27 +498,6 @@ export default function Navbar() {
                     : 'Client Login'}
                 </span>
               </button>
-              {!currentUser && (
-                <button
-                  onClick={() => handleNav('worker-auth', { portal: 'worker', mode: 'login' })}
-                  className="drawer-auth-btn"
-                  style={{ flex: '1 0 100%' }}
-                >
-                  <Briefcase size={15} />
-                  <span>Employee Login</span>
-                </button>
-              )}
-              {!currentUser && (
-                <button
-                  onClick={() => handleNav('register', { portal: 'worker', mode: 'register' })}
-                  className="drawer-auth-btn"
-                  style={{ flex: '1 0 100%' }}
-                >
-                  <Briefcase size={15} />
-                  <span>Staff Registration</span>
-                </button>
-              )}
-
               <button
                 onClick={toggleCurrencyMode}
                 className="drawer-currency-btn"
