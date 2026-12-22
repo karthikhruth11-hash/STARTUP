@@ -260,12 +260,20 @@ export default function Navbar() {
                 </button>
               </div>
             ) : (
-              <button
-                onClick={() => handleNav('login')}
-                className="signin-btn"
-              >
-                Sign In
-              </button>
+              <>
+                <button
+                  onClick={() => handleNav('login')}
+                  className="signin-btn"
+                >
+                  Sign In
+                </button>
+                <button
+                  onClick={() => handleNav('worker-auth')}
+                  className="signin-btn"
+                >
+                  Employee Login
+                </button>
+              </>
             )}
 
             {/* Stark White Primary CTA */}
@@ -497,6 +505,16 @@ export default function Navbar() {
                     : 'Client Login'}
                 </span>
               </button>
+              {!currentUser && (
+                <button
+                  onClick={() => handleNav('worker-auth')}
+                  className="drawer-auth-btn"
+                  style={{ flex: '1 0 100%' }}
+                >
+                  <Briefcase size={15} />
+                  <span>Employee Login</span>
+                </button>
+              )}
 
               <button
                 onClick={toggleCurrencyMode}

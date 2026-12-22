@@ -95,6 +95,23 @@ Before deploying to public production DNS, replace the following placeholders:
 
 ---
 
+## Production Backend (Vercel + Railway)
+
+The Vercel frontend uses the Node/SQLite API hosted as a Railway service. Vercel function filesystems are temporary, so do not use `/tmp/kavron.db` for production data.
+
+1. Deploy this repository as a Railway service. `railway.json` starts `npm run server` and checks `/api/health`.
+2. Attach a Railway Volume mounted at `/data`.
+3. Configure these Railway variables:
+   - `KAVRON_DB_PATH=/data/kavron.db`
+   - `CORS_ALLOWED_ORIGINS=https://karvan-startup.vercel.app,https://karthikhruth11-hash.github.io`
+   - Set required server secrets such as `ADMIN_EMAIL`, `OTP_SENDER_EMAIL`, `GMAIL_APP_PASSWORD`, and `OTP_HASH_SECRET` in Railway's Variables panel. Never commit their values.
+4. Generate a Railway public domain and set the Vercel project build variable `VITE_API_BASE_URL` to that HTTPS origin, without a trailing slash. Redeploy Vercel after setting it.
+5. To connect GitHub Pages to the same API, set the GitHub repository Actions variable `VITE_API_BASE_URL` to that same origin.
+
+The Railway database starts empty unless you explicitly migrate existing application data. Do not commit or upload the local `data/kavron.db` without first confirming which records should be migrated.
+
+---
+
 *Engineered with precision for KAVRON • BEYOND LIMITS.*
 # KAVRON — Beyond Limits
 

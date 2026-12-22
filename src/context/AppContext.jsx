@@ -529,7 +529,13 @@ export function AppProvider({ children }) {
       }
 
       setAuthChecked(true);
-      if (initialPage === 'admin' || initialPage === 'dashboard' || initialPage === 'employee') {
+      if (initialPage === 'employee') {
+        setRouteAccessNotice('Please sign in with your employee account to access the workspace.');
+        setCurrentPage('worker-auth');
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', pathnameForPage('worker-auth'));
+        }
+      } else if (initialPage === 'admin' || initialPage === 'dashboard') {
         setRouteAccessNotice('Please sign in with Gmail OTP to access your dashboard.');
         setCurrentPage('login');
         if (typeof window !== 'undefined') {
@@ -654,8 +660,8 @@ export function AppProvider({ children }) {
       }
     } else if (targetPage === 'employee') {
       if (!activeUser) {
-        setRouteAccessNotice('Please sign in with your employee Gmail via OTP.');
-        targetPage = 'login';
+        setRouteAccessNotice('Please sign in with your employee account to access the workspace.');
+        targetPage = 'worker-auth';
       } else if (!isEmployee && !isAdmin) {
         setRouteAccessNotice('Access denied: Employee workspace requires an Employee account.');
         targetPage = 'dashboard';
