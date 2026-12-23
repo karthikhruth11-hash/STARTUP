@@ -143,6 +143,45 @@ function addCoordNotification(db, { applicationId = '', recipientEmail, title, m
 // ============================================================================
 export function listAdminCoordinationApplications(query = {}, dbPath = null) {
   const db = ensureCoordinationSchema(dbPath);
+  // Sync any registered worker/employee users who registered via Staff Auth without an application row yet
+  try {
+    const staffUsers = db.prepare(`SELECT * FROM users WHERE role = 'EMPLOYEE' OR extra_json LIKE '%"staffWorker":true%'`).all();
+    const now = new Date().toISOString();
+    for (const u of staffUsers) {
+      const em = String(u.email || '').trim().toLowerCase();
+      if (!em) continue;
+      const exists = db.prepare(`SELECT id FROM employee_applications WHERE LOWER(applicant_email) = ?`).get(em);
+      if (!exists) {
+        const extra = safeJsonParse(u.extra_json, {});
+        const isActive = String(u.status || '').toUpperCase() === 'ACTIVE';
+        const isRejected = String(u.status || '').toUpperCase() === 'REJECTED';
+        const legacySt = isRejected ? 'REJECTED' : isActive ? 'SHORTLISTED' : 'PENDING_REVIEW';
+        const wfStage = isRejected ? 'REJECTED' : isActive ? 'SHORTLISTED' : 'APPLICATION_RECEIVED';
+        db.prepare(`
+          INSERT INTO employee_applications (
+            id, user_id, applicant_email, is_draft, full_name, mobile_number, whatsapp_number,
+            verified_email, preferred_department, preferred_job_role, personal_intro,
+            consent_accepted, declaration_accepted, status, workflow_stage, submitted_at, created_at, updated_at
+          ) VALUES (?, ?, ?, 0, ?, ?, ?, 1, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
+        `).run(
+          uid('APP'),
+          u.id,
+          em,
+          u.name || em.split('@')[0],
+          u.phone || '',
+          u.phone || '',
+          u.department || 'Engineering',
+          extra.designation || u.department || 'Software Engineer',
+          extra.experienceLevel || '',
+          legacySt,
+          wfStage,
+          u.created_at || now,
+          u.created_at || now,
+          u.updated_at || now
+        );
+      }
+    }
+  } catch { /* ignore sync edge */ }
   const res = listAdminApplications(query, dbPath);
   const apps = (res.applications || []).map((app) => {
     const workflowStage = inferWorkflowStageFromApp(app);

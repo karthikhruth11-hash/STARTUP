@@ -1558,54 +1558,35 @@ export function AppProvider({ children }) {
 
   // Approve Worker by Founder Karthik
   const approveWorker = async (userId, customWorkerId = null, department = null) => {
-    try {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(userId)}/worker-status`, {
-        method: 'PUT',
-        body: JSON.stringify({ status: 'Active', workerId: customWorkerId, department })
-      });
-    } catch {
-      // fallback local update
+    const res = await apiRequest(`/api/admin/users/${encodeURIComponent(userId)}/worker-status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'Active', workerId: customWorkerId, department })
+    });
+    if (!res?.success || !res?.user) {
+      throw new Error(res?.error || 'Failed to approve worker in database.');
     }
-    setRegisteredUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const finalWorkerId = customWorkerId || u.workerId || `KAV-WRK-${Math.floor(100 + Math.random() * 900)}`;
-        const updated = {
-          ...u,
-          status: 'Active',
-          workerId: finalWorkerId,
-          department: department || u.department || 'Customer Live Chat Support',
-          approvedAt: new Date().toISOString()
-        };
-        logLoginAttempt({ 
-          user: updated, 
-          method: "Worker Approved by Admin", 
-          status: "Approved", 
-          notes: `Assigned Worker ID: ${finalWorkerId}` 
-        });
-        return updated;
-      }
-      return u;
-    }));
+    setRegisteredUsers(prev => prev.map(u => (u.id === userId ? { ...u, ...res.user, approvedAt: new Date().toISOString() } : u)));
+    logLoginAttempt({
+      user: res.user,
+      method: "Worker Approved by Admin",
+      status: "Approved",
+      notes: `Assigned Worker ID: ${res.user.workerId || customWorkerId || ''}`
+    });
+    return { success: true, user: res.user };
   };
 
   // Reject Worker
   const rejectWorker = async (userId, reason = 'Application declined') => {
-    try {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(userId)}/worker-status`, {
-        method: 'PUT',
-        body: JSON.stringify({ status: 'Rejected' })
-      });
-    } catch {
-      // ignore
+    const res = await apiRequest(`/api/admin/users/${encodeURIComponent(userId)}/worker-status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'Rejected' })
+    });
+    if (!res?.success || !res?.user) {
+      throw new Error(res?.error || 'Failed to reject worker in database.');
     }
-    setRegisteredUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const updated = { ...u, status: 'Rejected', rejectionReason: reason };
-        logLoginAttempt({ user: updated, method: "Worker Declined by Admin", status: "Rejected", notes: reason });
-        return updated;
-      }
-      return u;
-    }));
+    setRegisteredUsers(prev => prev.map(u => (u.id === userId ? { ...u, ...res.user, rejectionReason: reason } : u)));
+    logLoginAttempt({ user: res.user, method: "Worker Declined by Admin", status: "Rejected", notes: reason });
+    return { success: true, user: res.user };
   };
 
   const logout = async () => {

@@ -926,18 +926,26 @@ export default function AdminDashboard() {
   const allWorkers = registeredUsers.filter(u => u.role === 'worker' || u.staffWorker);
 
   // Handle Approve Worker
-  const handleApproveWorker = (worker) => {
+  const handleApproveWorker = async (worker) => {
     const assignedId = workerCustomIds[worker.id] || worker.workerId || `KAV-WRK-${Math.floor(100 + Math.random() * 900)}`;
     const assignedDept = workerDepartmentEdits[worker.id] || worker.department || 'Customer Live Chat Support';
-    approveWorker(worker.id, assignedId, assignedDept);
-    setWorkerActionNotice(`✓ Approved ${worker.name}! Worker ID "${assignedId}" is now active in ${assignedDept}. They can now log in and reply to live customer chats.`);
+    try {
+      await approveWorker(worker.id, assignedId, assignedDept);
+      setWorkerActionNotice(`✓ Approved ${worker.name}! Worker ID "${assignedId}" is now active in ${assignedDept}.`);
+    } catch (err) {
+      setWorkerActionNotice(`❌ Could not approve ${worker.name}: ${err.message || 'Backend update failed'}`);
+    }
     setTimeout(() => setWorkerActionNotice(''), 7000);
   };
 
   // Handle Reject Worker
-  const handleRejectWorker = (worker) => {
-    rejectWorker(worker.id, 'Declined by Founder Karthik C.');
-    setWorkerActionNotice(`Application for ${worker.name} (${worker.workerId || 'Worker'}) was declined.`);
+  const handleRejectWorker = async (worker) => {
+    try {
+      await rejectWorker(worker.id, 'Declined by Founder Karthik C.');
+      setWorkerActionNotice(`Application for ${worker.name} (${worker.workerId || 'Worker'}) was declined.`);
+    } catch (err) {
+      setWorkerActionNotice(`❌ Could not decline ${worker.name}: ${err.message || 'Backend update failed'}`);
+    }
     setTimeout(() => setWorkerActionNotice(''), 5000);
   };
 

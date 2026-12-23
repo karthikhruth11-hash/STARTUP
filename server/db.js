@@ -1486,6 +1486,39 @@ export function registerUserInDb(payload, dbPath = null, env = process.env) {
 
     const user = serializeUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id), env, db);
     const token = isWorker ? null : createSessionForUser(db, user, String(payload.priorToken || ''), env, dbPath);
+    if (isWorker) {
+      try {
+        const hasAppTable = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'employee_applications'`).get();
+        if (hasAppTable) {
+          const existingApp = db.prepare(`SELECT id FROM employee_applications WHERE LOWER(applicant_email) = ?`).get(cleanEmail);
+          if (!existingApp) {
+            const appId = `APP-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+            db.prepare(`
+              INSERT INTO employee_applications (
+                id, user_id, applicant_email, is_draft, full_name, mobile_number, whatsapp_number,
+                verified_email, preferred_department, preferred_job_role, personal_intro,
+                consent_accepted, declaration_accepted, status, workflow_stage, submitted_at, created_at, updated_at
+              ) VALUES (?, ?, ?, 0, ?, ?, ?, 1, ?, ?, ?, 1, 1, 'PENDING_REVIEW', 'APPLICATION_RECEIVED', ?, ?, ?)
+            `).run(
+              appId,
+              id,
+              cleanEmail,
+              cleanName,
+              cleanPhone,
+              String(payload.whatsapp || cleanPhone).trim(),
+              String(payload.workerDepartment || 'Engineering').trim(),
+              String(payload.designation || payload.workerSpecialization || 'Software Engineer').trim(),
+              String(payload.experience || '').trim(),
+              now,
+              now,
+              now
+            );
+          }
+        }
+      } catch {
+        // Backfilled automatically by listAdminCoordinationApplications
+      }
+    }
     logAudit(db, cleanEmail, 'REGISTER', `Registered verified ${user.role} (${isWorker ? 'staff-pending' : 'client'})`);
     db.exec('COMMIT');
     return { ok: true, user, token, pendingApproval: isWorker };
@@ -1689,9 +1722,23 @@ export function updateWorkerStatusInDb(id, { status, workerId, department }, act
       }
     }
     db.prepare(`UPDATE sessions SET role = 'EMPLOYEE' WHERE LOWER(email) = LOWER(?)`).run(existing.email);
+    try {
+      db.prepare(`
+        UPDATE employee_applications
+        SET status = CASE WHEN status IN ('DRAFT', 'PENDING_REVIEW', 'UNDER_REVIEW') THEN 'SHORTLISTED' ELSE status END,
+            workflow_stage = CASE WHEN COALESCE(workflow_stage, '') IN ('', 'APPLICATION_RECEIVED', 'UNDER_REVIEW') THEN 'SHORTLISTED' ELSE workflow_stage END,
+            updated_at = ?
+        WHERE LOWER(applicant_email) = LOWER(?)
+      `).run(now, existing.email);
+    } catch { /* table may not exist yet */ }
   } else if (String(status) === 'Suspended' || String(status) === 'Rejected') {
     db.prepare(`UPDATE employees SET status = ? , updated_at = ? WHERE LOWER(email) = LOWER(?)`).run(String(status), now, existing.email);
     db.prepare(`DELETE FROM sessions WHERE LOWER(email) = LOWER(?)`).run(existing.email);
+    if (String(status) === 'Rejected') {
+      try {
+        db.prepare(`UPDATE employee_applications SET status = 'REJECTED', workflow_stage = 'REJECTED', updated_at = ? WHERE LOWER(applicant_email) = LOWER(?)`).run(now, existing.email);
+      } catch { /* table may not exist yet */ }
+    }
   }
 
   logAudit(db, actorEmail, 'WORKER_STATUS', `Worker ${id} -> ${status}`);

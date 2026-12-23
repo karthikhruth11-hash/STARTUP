@@ -1,4 +1,5 @@
 import { handleApiRequest } from '../server/apiHandler.js';
+import { syncDbFromBlobBeforeRequest, syncDbToBlobAfterMutation } from '../server/blobDbSync.js';
 
 const ALLOWED_ORIGINS = [
   /^https:\/\/karthikhruth11-hash\.github\.io$/,
@@ -22,7 +23,9 @@ export default async function handler(req, res) {
   }
 
   const dbPath = process.env.KAVRON_DB_PATH || (process.env.VERCEL ? '/tmp/kavron.db' : null);
+  await syncDbFromBlobBeforeRequest(dbPath, req.method, process.env);
   const handled = await handleApiRequest(req, res, process.env, dbPath);
+  await syncDbToBlobAfterMutation(dbPath, req.method, res.statusCode, process.env);
   if (!handled) {
     res.statusCode = 404;
     res.setHeader('Content-Type', 'application/json');
