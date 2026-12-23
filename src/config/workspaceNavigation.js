@@ -324,7 +324,7 @@ export function getEmployeeNavigationGroups(counts = {}) {
   } = counts;
   const workUnlocked = accessState ? Boolean(accessState.workUnlocked ?? accessState.fullPortalUnlocked) : false;
   const trainingUnlocked = accessState ? Boolean(accessState.trainingUnlocked && !workUnlocked) : false;
-  const examUnlocked = accessState ? Boolean(accessState.applicationApprovedForExam && !workUnlocked && !trainingUnlocked) : false;
+  const examUnlocked = accessState ? Boolean(accessState.applicationApprovedForExam || examsCount > 0) : examsCount > 0;
   const interviewUnlocked = accessState ? Boolean(accessState.interviewAccessUnlocked && !workUnlocked && !trainingUnlocked) : false;
 
   // Type 1: Direct Employee Portal (Assigned Client Work, Daily Updates, Tasks, Payouts)
@@ -341,6 +341,14 @@ export function getEmployeeNavigationGroups(counts = {}) {
             shortDesc: 'Welcome to your Direct Employee Portal. View projects assigned from Admin, post daily updates, and submit deliverables.',
             steps: ['Select an assigned client project', 'Submit daily progress updates so clients see live changes']
           },
+          ...(examsCount > 0 ? [{
+            id: 'examinations',
+            label: 'My Examinations',
+            badge: String(examsCount),
+            badgeTone: 'amber',
+            shortDesc: 'Write assigned examinations directly here or via the provided link (50%+ required for next step).',
+            steps: ['Complete assigned questions or external exam link']
+          }] : []),
           {
             id: 'daily-work',
             label: 'Assigned Projects & Daily Updates',

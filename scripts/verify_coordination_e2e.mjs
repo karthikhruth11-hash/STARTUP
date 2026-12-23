@@ -600,6 +600,110 @@ async function runTests() {
     assert.ok(cliView.data.projects[0].dailyUpdates.some((u) => u.explanation.includes('QA verified by Founder today')));
     check('Founder 3-way Training/Work split + Client ₹1 project unlock + Repo + Employee/Admin daily updates + Client email sync passed');
 
+    // 14. In-Portal Question Paper + AI 50% Auto-Decision (>= 50% shortlisted for interview, < 50% auto-terminated)
+    {
+      const db14 = ensureCoordinationSchema(TEST_DB_PATH);
+      const now14 = new Date().toISOString();
+      const futureMs14 = Date.now() + 86_400_000;
+      const tPass = crypto.randomBytes(16).toString('hex');
+      const tFail = crypto.randomBytes(16).toString('hex');
+      db14.prepare(`INSERT INTO users (id, name, email, password_hash, role, status, is_verified, created_at, updated_at) VALUES ('usr_cand_pass', 'Meera Nair', 'meera.nair@example.com', 'hash_x', 'USER', 'Active', 1, ?, ?)`)
+        .run(now14, now14);
+      db14.prepare(`INSERT INTO users (id, name, email, password_hash, role, status, is_verified, created_at, updated_at) VALUES ('usr_cand_fail', 'Kiran Das', 'kiran.das@example.com', 'hash_x', 'USER', 'Active', 1, ?, ?)`)
+        .run(now14, now14);
+      db14.prepare(`INSERT INTO sessions (token, user_id, email, name, role, created_at, expires_at) VALUES (?, 'usr_cand_pass', 'meera.nair@example.com', 'Meera Nair', 'USER', ?, ?)`)
+        .run(tPass, now14, futureMs14);
+      db14.prepare(`INSERT INTO sessions (token, user_id, email, name, role, created_at, expires_at) VALUES (?, 'usr_cand_fail', 'kiran.das@example.com', 'Kiran Das', 'USER', ?, ?)`)
+        .run(tFail, now14, futureMs14);
+      const passCookie = `kavron_session=${tPass}`;
+      const failCookie = `kavron_session=${tFail}`;
+
+      const subPass = await reqJson(baseUrl, '/api/recruitment/applications/submit', {
+        method: 'POST',
+        cookie: passCookie,
+        body: candPayload('Meera Nair', 'AI Engineer')
+      });
+      assert.equal(subPass.status, 200);
+      const appPassId = subPass.data.application.id;
+
+      const subFail = await reqJson(baseUrl, '/api/recruitment/applications/submit', {
+        method: 'POST',
+        cookie: failCookie,
+        body: candPayload('Kiran Das', 'QA Engineer')
+      });
+      assert.equal(subFail.status, 200);
+      const appFailId = subFail.data.application.id;
+
+      for (const aId of [appPassId, appFailId]) {
+        const sh = await reqJson(baseUrl, `/api/coordination/admin/applications/${aId}/stage`, {
+          method: 'POST',
+          cookie: adminCookie,
+          body: { stage: 'SHORTLISTED', note: 'Approved for AI 50% screening exam' }
+        });
+        assert.equal(sh.status, 200);
+      }
+
+      const qpCreate = await reqJson(baseUrl, '/api/coordination/admin/examinations', {
+        method: 'POST',
+        cookie: adminCookie,
+        body: {
+          action: 'CREATE',
+          title: 'KAVRON AI Screening Paper',
+          instructions: 'Score >= 50% to shortlist automatically.',
+          passingPercent: 50,
+          candidateAppIds: [appPassId, appFailId],
+          questions: [
+            { prompt: 'HTTP 200 means?', options: ['OK', 'Not Found', 'Forbidden', 'Server Error'], correctIndex: 0, marks: 1 },
+            { prompt: 'SQLite is a?', options: ['Browser', 'Embedded RDBMS', 'CSS Framework', 'Router'], correctIndex: 1, marks: 1 }
+          ]
+        }
+      });
+      assert.equal(qpCreate.status, 200);
+      assert.equal(qpCreate.data.exam.passing_percent, 50);
+
+      const passPortal = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: passCookie });
+      assert.equal(passPortal.status, 200);
+      assert.equal(passPortal.data.externalExams.length, 1);
+      assert.equal(passPortal.data.externalExams[0].questions.length, 2);
+      assert.equal(passPortal.data.externalExams[0].questions[0].correctIndex, undefined); // Hidden before submission
+      const passAsgId = passPortal.data.externalExams[0].id;
+      const q0Id = passPortal.data.externalExams[0].questions[0].id;
+      const q1Id = passPortal.data.externalExams[0].questions[1].id;
+
+      const failPortal = await reqJson(baseUrl, '/api/coordination/employee/portal', { cookie: failCookie });
+      assert.equal(failPortal.status, 200);
+      assert.equal(failPortal.data.externalExams.length, 1);
+      const failAsgId = failPortal.data.externalExams[0].id;
+
+      // Meera scores 1/2 = 50% -> shortlisted for interview (INTERVIEW_APPROVED)
+      const passSubmit = await reqJson(baseUrl, `/api/coordination/candidate/examinations/${passAsgId}/submit`, {
+        method: 'POST',
+        cookie: passCookie,
+        body: { answers: { [q0Id]: 0, [q1Id]: 0 } }
+      });
+      assert.equal(passSubmit.status, 200);
+      assert.equal(passSubmit.data.percentage, 50);
+      assert.equal(passSubmit.data.passed, true);
+      assert.equal(passSubmit.data.workflowStage, 'INTERVIEW_APPROVED');
+      assert.equal(passSubmit.data.aiDecision, 'SHORTLISTED_FOR_INTERVIEW');
+
+      // Kiran scores 0/2 = 0% -> auto-terminated (REJECTED)
+      const failSubmit = await reqJson(baseUrl, `/api/coordination/candidate/examinations/${failAsgId}/submit`, {
+        method: 'POST',
+        cookie: failCookie,
+        body: { answers: { [q0Id]: 1, [q1Id]: 0 } }
+      });
+      assert.equal(failSubmit.status, 200);
+      assert.equal(failSubmit.data.percentage, 0);
+      assert.equal(failSubmit.data.passed, false);
+      assert.equal(failSubmit.data.workflowStage, 'REJECTED');
+      assert.equal(failSubmit.data.aiDecision, 'AUTO_TERMINATED');
+
+      const terminatedUser = db14.prepare(`SELECT status FROM users WHERE id = 'usr_cand_fail'`).get();
+      assert.equal(terminatedUser?.status, 'Rejected');
+      check('In-Portal Question Paper + AI 50% Auto-Decision (>= 50% INTERVIEW_APPROVED, < 50% REJECTED auto-terminated) passed');
+    }
+
     console.log(`\nALL ${passed} COORDINATION E2E CHECKS PASSED SUCCESSFULLY!`);
   } finally {
     server.close();

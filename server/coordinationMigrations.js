@@ -121,7 +121,14 @@ export function ensureCoordinationSchema(dbPath = null) {
     `ALTER TABLE employee_profiles ADD COLUMN designation TEXT DEFAULT ''`,
     `ALTER TABLE employee_profiles ADD COLUMN joining_date TEXT DEFAULT ''`,
     `ALTER TABLE employee_profiles ADD COLUMN photo_data_url TEXT DEFAULT ''`,
-    `ALTER TABLE employee_profiles ADD COLUMN updated_at TEXT DEFAULT ''`
+    `ALTER TABLE employee_profiles ADD COLUMN updated_at TEXT DEFAULT ''`,
+    `ALTER TABLE external_examinations ADD COLUMN questions_json TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE external_examinations ADD COLUMN passing_percent REAL NOT NULL DEFAULT 50`,
+    `ALTER TABLE external_exam_assignments ADD COLUMN answers_json TEXT NOT NULL DEFAULT '{}'`,
+    `ALTER TABLE external_exam_assignments ADD COLUMN score_numeric REAL`,
+    `ALTER TABLE external_exam_assignments ADD COLUMN max_score_numeric REAL`,
+    `ALTER TABLE external_exam_assignments ADD COLUMN percentage_score REAL`,
+    `ALTER TABLE external_exam_assignments ADD COLUMN ai_decision TEXT DEFAULT ''`
   ];
   for (const sql of alterStmts) {
     try { db.exec(sql); } catch { /* column already exists */ }

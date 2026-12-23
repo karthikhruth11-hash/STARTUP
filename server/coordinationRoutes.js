@@ -19,6 +19,7 @@ import {
   adminTransitionCandidateStage,
   candidateOpenExternalExam,
   candidateOpenLiveInterview,
+  candidateSubmitQuestionPaperExam,
   employeeUpdateTask,
   getAdminCoordinationOverview,
   getEmployeeCoordinationPortal,
@@ -343,6 +344,16 @@ export async function handleCoordinationRequest({
   if (examOpenMatch && method === 'POST') {
     const opened = candidateOpenExternalExam(session, decodeURIComponent(examOpenMatch[1]), dbPath);
     return sendJson(res, opened.ok ? 200 : (opened.status || 400), { success: opened.ok, ...opened }), true;
+  }
+
+  const examSubmitMatch = pathname.match(/^\/api\/coordination\/candidate\/examinations\/([^/]+)\/submit$/);
+  if (examSubmitMatch && method === 'POST') {
+    let body = {};
+    try { body = parseJsonSafe(await readRawBody(req)); } catch {
+      return sendJson(res, 400, { success: false, error: 'Invalid JSON payload.' }), true;
+    }
+    const submitted = await candidateSubmitQuestionPaperExam(session, decodeURIComponent(examSubmitMatch[1]), body, dbPath, env, mailTransport);
+    return sendJson(res, submitted.ok ? 200 : (submitted.status || 400), { success: submitted.ok, ...submitted }), true;
   }
 
   const interviewOpenMatch = pathname.match(/^\/api\/coordination\/candidate\/interviews\/([^/]+)\/open$/);

@@ -328,19 +328,32 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
 
   if (action === 'CREATE' || action === 'UPDATE') {
     const title = String(payload.title || '').trim();
-    const externalUrl = normalizeHttpUrl(payload.externalUrl);
-    if (action === 'CREATE' && (!title || !externalUrl)) {
-      return { ok: false, status: 400, error: 'Examination title and a valid https:// external examination URL are required.' };
+    const rawUrl = String(payload.externalUrl || '').trim();
+    const externalUrl = rawUrl ? normalizeHttpUrl(rawUrl) : '';
+    const rawQuestions = Array.isArray(payload.questions) ? payload.questions : [];
+    const normalizedQuestions = rawQuestions
+      .map((q, idx) => ({
+        id: String(q.id || `Q${idx + 1}`),
+        prompt: String(q.prompt || q.question || '').trim(),
+        options: Array.isArray(q.options) ? q.options.map((o) => String(o || '').trim()).filter(Boolean) : [],
+        correctIndex: Math.max(0, Number(q.correctIndex ?? 0)),
+        marks: Math.max(1, Number(q.marks || 1))
+      }))
+      .filter((q) => q.prompt && q.options.length >= 2);
+    const passingPercent = Math.max(1, Math.min(100, Number(payload.passingPercent || 50)));
+
+    if (action === 'CREATE' && (!title || (!externalUrl && normalizedQuestions.length === 0))) {
+      return { ok: false, status: 400, error: 'Examination title and either a valid https:// exam URL or at least 1 question are required.' };
     }
-    if (payload.externalUrl !== undefined && !externalUrl) {
+    if (rawUrl && !externalUrl) {
       return { ok: false, status: 400, error: 'Please provide a valid http:// or https:// examination link.' };
     }
 
     const examId = action === 'UPDATE' ? String(payload.examId || payload.id || '') : uid('EXL');
     if (action === 'CREATE') {
       db.prepare(`
-        INSERT INTO external_examinations (id, title, instructions, external_url, deadline_at, status, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO external_examinations (id, title, instructions, external_url, deadline_at, status, questions_json, passing_percent, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         examId,
         title,
@@ -348,6 +361,8 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
         externalUrl,
         String(payload.deadlineAt || '').trim(),
         payload.status === 'CLOSED' ? 'CLOSED' : 'PUBLISHED',
+        JSON.stringify(normalizedQuestions),
+        passingPercent,
         session.email,
         now,
         now
@@ -357,7 +372,7 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
         action: 'EXTERNAL_EXAM_CREATED',
         targetType: 'EXTERNAL_EXAM',
         targetId: examId,
-        newValue: { title, externalUrl }
+        newValue: { title, externalUrl, questionCount: normalizedQuestions.length }
       });
     } else {
       const existing = db.prepare(`SELECT * FROM external_examinations WHERE id = ?`).get(examId);
@@ -369,14 +384,18 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
             external_url = COALESCE(?, external_url),
             deadline_at = COALESCE(?, deadline_at),
             status = COALESCE(?, status),
+            questions_json = COALESCE(?, questions_json),
+            passing_percent = COALESCE(?, passing_percent),
             updated_at = ?
         WHERE id = ?
       `).run(
         title || null,
         payload.instructions !== undefined ? String(payload.instructions).trim() : null,
-        externalUrl || null,
+        rawUrl ? externalUrl : null,
         payload.deadlineAt !== undefined ? String(payload.deadlineAt).trim() : null,
         payload.status ? String(payload.status).toUpperCase() : null,
+        payload.questions !== undefined ? JSON.stringify(normalizedQuestions) : null,
+        payload.passingPercent !== undefined ? passingPercent : null,
         now,
         examId
       );
@@ -394,10 +413,17 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
     const appEmails = appIds.length > 0
       ? appIds.map((aid) => db.prepare(`SELECT applicant_email FROM employee_applications WHERE id = ?`).get(String(aid))?.applicant_email).filter(Boolean)
       : [];
+    const allApprovedEmails = payload.assignAllApproved
+      ? [
+          ...db.prepare(`SELECT applicant_email FROM employee_applications WHERE status != 'REJECTED' AND COALESCE(workflow_stage, '') NOT IN ('APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED')`).all().map((r) => r.applicant_email),
+          ...db.prepare(`SELECT email FROM users WHERE (role = 'EMPLOYEE' OR extra_json LIKE '%"staffWorker":true%') AND status = 'Active'`).all().map((r) => r.email)
+        ]
+      : [];
     const emails = Array.from(new Set(
       [
         ...(Array.isArray(payload.candidateEmails) ? payload.candidateEmails : String(payload.candidateEmails || '').split(/[\s,;]+/)),
-        ...appEmails
+        ...appEmails,
+        ...allApprovedEmails
       ]
         .map((e) => String(e || '').trim().toLowerCase())
         .filter((e) => e.includes('@'))
@@ -467,36 +493,62 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
     const assignId = String(payload.assignmentId || '');
     const row = db.prepare(`SELECT * FROM external_exam_assignments WHERE id = ?`).get(assignId);
     if (!row) return { ok: false, status: 404, error: 'Examination assignment not found.' };
+    const examMeta = db.prepare(`SELECT passing_percent FROM external_examinations WHERE id = ?`).get(row.exam_id);
+    const passPct = Number(examMeta?.passing_percent || 50);
 
-    const resultStatus = ['PASSED', 'FAILED', 'COMPLETED', 'REVIEW'].includes(String(payload.resultStatus || '').toUpperCase())
-      ? String(payload.resultStatus).toUpperCase()
-      : 'COMPLETED';
-    const numericSummary = payload.score !== null && payload.score !== undefined && payload.score !== ''
-      ? `${Number(payload.score)}/${Number(payload.maxScore || 100)}`
-      : '';
+    const hasNumeric = payload.score !== null && payload.score !== undefined && payload.score !== '';
+    const scoreNum = hasNumeric ? Number(payload.score) : null;
+    const maxNum = hasNumeric ? Math.max(1, Number(payload.maxScore || 100)) : null;
+    const pct = hasNumeric ? Number(((scoreNum / maxNum) * 100).toFixed(1)) : null;
+
+    // AI 50% Auto-Decision Rule
+    const requestedStatus = String(payload.resultStatus || '').toUpperCase();
+    const resultStatus = hasNumeric
+      ? (pct >= passPct ? 'PASSED' : 'FAILED')
+      : (['PASSED', 'FAILED', 'COMPLETED', 'REVIEW'].includes(requestedStatus) ? requestedStatus : 'COMPLETED');
+    const aiDecision = resultStatus === 'PASSED' ? 'SHORTLISTED_FOR_INTERVIEW' : resultStatus === 'FAILED' ? 'AUTO_TERMINATED' : '';
+    const numericSummary = hasNumeric ? `${scoreNum}/${maxNum} (${pct}%)` : '';
     const scoreSummary = String(payload.scoreSummary || numericSummary).trim();
-    const adminRemarks = String(payload.adminRemarks || '').trim();
+    const adminRemarks = String(payload.adminRemarks || (aiDecision === 'SHORTLISTED_FOR_INTERVIEW'
+      ? `AI Auto-Decision: Scored ${pct ?? 'passing'}% (>= ${passPct}%) — Shortlisted for Interview.`
+      : aiDecision === 'AUTO_TERMINATED'
+        ? `AI Auto-Decision: Scored ${pct ?? 0}% (below ${passPct}%) — Auto-terminated.`
+        : '')).trim();
 
     db.prepare(`
       UPDATE external_exam_assignments
-      SET status = 'COMPLETED', admin_confirmed_at = ?, result_status = ?, score_summary = ?, admin_remarks = ?, updated_by = ?, updated_at = ?
+      SET status = 'COMPLETED', admin_confirmed_at = ?, result_status = ?, score_summary = ?,
+          score_numeric = ?, max_score_numeric = ?, percentage_score = ?, ai_decision = ?,
+          admin_remarks = ?, updated_by = ?, updated_at = ?
       WHERE id = ?
-    `).run(now, resultStatus, scoreSummary, adminRemarks, session.email, now, assignId);
+    `).run(now, resultStatus, scoreSummary, scoreNum, maxNum, pct, aiDecision, adminRemarks, session.email, now, assignId);
 
     if (row.application_id) {
       const app = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(row.application_id);
-      if (app && !['INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(inferWorkflowStageFromApp(app))) {
-        db.prepare(`UPDATE employee_applications SET status = 'TEST_COMPLETED', workflow_stage = 'EXAMINATION_COMPLETED', updated_at = ? WHERE id = ?`)
-          .run(now, row.application_id);
-        db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, 'EXAMINATION_COMPLETED', ?, ?, ?)`)
-          .run(uid('RSH'), row.application_id, inferWorkflowStageFromApp(app), session.email, `Admin confirmed exam result: ${resultStatus} ${scoreSummary}`, now);
+      if (app && !['INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'TRAINING', 'SELECTED', 'HIRED'].includes(inferWorkflowStageFromApp(app))) {
+        const nextStage = resultStatus === 'PASSED'
+          ? 'INTERVIEW_APPROVED'
+          : resultStatus === 'FAILED'
+            ? 'REJECTED'
+            : 'EXAMINATION_COMPLETED';
+        const nextLegacy = STAGE_TO_LEGACY_STATUS[nextStage] || 'TEST_COMPLETED';
+        const nextIntApp = nextStage === 'INTERVIEW_APPROVED' ? 1 : 0;
+        db.prepare(`UPDATE employee_applications SET status = ?, workflow_stage = ?, interview_approved = ?, rejection_reason = CASE WHEN ? = 'REJECTED' THEN ? ELSE rejection_reason END, updated_at = ? WHERE id = ?`)
+          .run(nextLegacy, nextStage, nextIntApp, nextStage, adminRemarks, now, row.application_id);
+        db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          .run(uid('RSH'), row.application_id, inferWorkflowStageFromApp(app), nextStage, session.email, `Exam result ${resultStatus} ${scoreSummary} -> ${nextStage}`, now);
       }
+    }
+    if (resultStatus === 'FAILED') {
+      db.prepare(`UPDATE users SET status = 'Rejected', updated_at = ? WHERE LOWER(email) = ? AND role != 'ADMIN'`).run(now, row.candidate_email.toLowerCase());
     }
 
     addCoordNotification(db, {
       applicationId: row.application_id,
       recipientEmail: row.candidate_email,
-      title: `Examination Result Released: ${resultStatus}`,
+      title: resultStatus === 'PASSED'
+        ? `Passed Exam (${scoreSummary}) — Shortlisted for Interview!`
+        : `Examination Result: ${resultStatus}`,
       message: `${scoreSummary ? `Score: ${scoreSummary}. ` : ''}${adminRemarks}`,
       category: 'EXAMINATION'
     });
@@ -504,10 +556,12 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
     await deliverTrackedEmail({
       db,
       to: row.candidate_email,
-      subject: `[KARVAN] Examination Result Released (${resultStatus})`,
+      subject: resultStatus === 'PASSED'
+        ? `[KARVAN] Congratulations — Passed Exam (${scoreSummary}) & Shortlisted!`
+        : `[KARVAN] Examination Result (${resultStatus})`,
       category: 'EXAM_RESULT',
       relatedId: assignId,
-      html: `<p>Your examination status has been confirmed by Founder Karthik C.: <strong>${escapeHtml(resultStatus)}</strong>${scoreSummary ? ` (${escapeHtml(scoreSummary)})` : ''}.</p><p>${escapeHtml(adminRemarks)}</p>`,
+      html: `<p>Your examination status has been evaluated: <strong>${escapeHtml(resultStatus)}</strong>${scoreSummary ? ` (${escapeHtml(scoreSummary)})` : ''}.</p><p>${escapeHtml(adminRemarks)}</p>`,
       text: `Examination Result: ${resultStatus} ${scoreSummary}. ${adminRemarks}`,
       env,
       mailTransport
@@ -522,7 +576,7 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
       newValue: `${resultStatus} ${scoreSummary}`
     });
 
-    return { ok: true, assignment: db.prepare(`SELECT * FROM external_exam_assignments WHERE id = ?`).get(assignId) };
+    return { ok: true, aiDecision, assignment: db.prepare(`SELECT * FROM external_exam_assignments WHERE id = ?`).get(assignId) };
   }
 
   return { ok: false, status: 400, error: 'Unsupported external examination action.' };
@@ -576,6 +630,135 @@ export function candidateOpenExternalExam(session, assignmentId, dbPath = null) 
     externalUrl: row.external_url,
     status: row.status === 'COMPLETED' ? 'COMPLETED' : 'OPENED',
     note: 'External examination opened. Final completion is confirmed by Administrator.'
+  };
+}
+
+export async function candidateSubmitQuestionPaperExam(session, assignmentId, payload = {}, dbPath = null, env = process.env, mailTransport = null) {
+  if (!session?.email) return { ok: false, status: 401, error: 'Authentication required.' };
+  const db = ensureCoordinationSchema(dbPath);
+  const row = db.prepare(`
+    SELECT a.*, e.title, e.external_url, e.status as exam_status, e.questions_json, e.passing_percent
+    FROM external_exam_assignments a
+    JOIN external_examinations e ON e.id = a.exam_id
+    WHERE a.id = ?
+  `).get(assignmentId);
+
+  if (!row) return { ok: false, status: 404, error: 'Examination assignment not found.' };
+  if (row.candidate_email.toLowerCase() !== String(session.email).toLowerCase()) {
+    return { ok: false, status: 403, error: 'Forbidden.' };
+  }
+  if (row.exam_status === 'CLOSED') {
+    return { ok: false, status: 403, error: 'This examination has been closed by Administrator.' };
+  }
+  if (row.status === 'COMPLETED') {
+    return { ok: false, status: 409, error: 'You have already submitted this examination.' };
+  }
+
+  const questions = safeJsonParse(row.questions_json, []);
+  if (!Array.isArray(questions) || questions.length === 0) {
+    return { ok: false, status: 400, error: 'This examination uses an external portal link only. Open the link to complete it.' };
+  }
+
+  const answers = payload.answers && typeof payload.answers === 'object' ? payload.answers : {};
+  let earnedMarks = 0;
+  let totalMarks = 0;
+  for (const q of questions) {
+    const qMarks = Math.max(1, Number(q.marks || 1));
+    totalMarks += qMarks;
+    const chosen = answers[q.id];
+    if (chosen !== undefined && chosen !== null && Number(chosen) === Number(q.correctIndex)) {
+      earnedMarks += qMarks;
+    }
+  }
+  const passPct = Math.max(1, Math.min(100, Number(row.passing_percent || 50)));
+  const percentage = totalMarks > 0 ? Number(((earnedMarks / totalMarks) * 100).toFixed(1)) : 0;
+  const passed = percentage >= passPct;
+  const resultStatus = passed ? 'PASSED' : 'FAILED';
+  const aiDecision = passed ? 'SHORTLISTED_FOR_INTERVIEW' : 'AUTO_TERMINATED';
+  const scoreSummary = `${earnedMarks}/${totalMarks} (${percentage}%)`;
+  const remarks = passed
+    ? `AI Auto-Decision: Scored ${percentage}% (>= ${passPct}% threshold). Directly shortlisted for Google Meet / Zoom Interview.`
+    : `AI Auto-Decision: Scored ${percentage}% (below ${passPct}% threshold). Application auto-terminated.`;
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    UPDATE external_exam_assignments
+    SET status = 'COMPLETED',
+        opened_at = COALESCE(NULLIF(opened_at, ''), ?),
+        admin_confirmed_at = ?,
+        result_status = ?,
+        score_summary = ?,
+        answers_json = ?,
+        score_numeric = ?,
+        max_score_numeric = ?,
+        percentage_score = ?,
+        ai_decision = ?,
+        admin_remarks = ?,
+        updated_by = 'AI_EXAM_ENGINE',
+        updated_at = ?
+    WHERE id = ?
+  `).run(now, now, resultStatus, scoreSummary, JSON.stringify(answers), earnedMarks, totalMarks, percentage, aiDecision, remarks, now, assignmentId);
+
+  const nextStage = passed ? 'INTERVIEW_APPROVED' : 'REJECTED';
+  const nextLegacy = STAGE_TO_LEGACY_STATUS[nextStage] || (passed ? 'SHORTLISTED' : 'REJECTED');
+  if (row.application_id) {
+    const app = db.prepare(`SELECT * FROM employee_applications WHERE id = ?`).get(row.application_id);
+    if (app && !['INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'TRAINING', 'SELECTED', 'HIRED'].includes(inferWorkflowStageFromApp(app))) {
+      db.prepare(`
+        UPDATE employee_applications
+        SET status = ?, workflow_stage = ?, interview_approved = ?, rejection_reason = CASE WHEN ? = 'REJECTED' THEN ? ELSE rejection_reason END, updated_at = ?
+        WHERE id = ?
+      `).run(nextLegacy, nextStage, passed ? 1 : 0, nextStage, remarks, now, row.application_id);
+      db.prepare(`INSERT INTO recruitment_status_history (id, application_id, from_status, to_status, changed_by, note, created_at) VALUES (?, ?, ?, ?, 'AI_EXAM_ENGINE', ?, ?)`)
+        .run(uid('RSH'), row.application_id, inferWorkflowStageFromApp(app), nextStage, remarks, now);
+    }
+  }
+  if (!passed) {
+    db.prepare(`UPDATE users SET status = 'Rejected', updated_at = ? WHERE LOWER(email) = ? AND role != 'ADMIN'`).run(now, row.candidate_email.toLowerCase());
+  }
+
+  addCoordNotification(db, {
+    applicationId: row.application_id,
+    recipientEmail: row.candidate_email,
+    title: passed
+      ? `Exam Passed (${scoreSummary}) — Shortlisted for Interview!`
+      : `Exam Completed (${scoreSummary}) — Auto-Terminated`,
+    message: remarks,
+    category: 'EXAMINATION'
+  });
+
+  await deliverTrackedEmail({
+    db,
+    to: row.candidate_email,
+    subject: passed
+      ? `[KARVAN] Congratulations — Passed ${row.title} (${scoreSummary}) & Shortlisted!`
+      : `[KARVAN] Examination Outcome — ${row.title} (${scoreSummary})`,
+    category: 'EXAM_AI_DECISION',
+    relatedId: assignmentId,
+    html: `<div style="font-family:Arial,sans-serif;padding:20px;background:#0b1220;color:#f8fafc;border-radius:12px;"><h2>${escapeHtml(row.title)} — ${escapeHtml(resultStatus)}</h2><p>Score: <strong>${escapeHtml(scoreSummary)}</strong> (Passing Threshold: ${passPct}%)</p><p>${escapeHtml(remarks)}</p></div>`,
+    text: `${row.title}: ${resultStatus} (${scoreSummary}). ${remarks}`,
+    env,
+    mailTransport
+  });
+
+  recordAdminActivity(db, {
+    adminEmail: 'AI_EXAM_ENGINE',
+    action: passed ? 'AI_EXAM_SHORTLISTED' : 'AI_EXAM_AUTO_TERMINATED',
+    targetType: 'EXAM_ASSIGNMENT',
+    targetId: assignmentId,
+    newValue: `${scoreSummary} -> ${nextStage}`
+  });
+
+  return {
+    ok: true,
+    score: earnedMarks,
+    maxScore: totalMarks,
+    percentage,
+    passed,
+    resultStatus,
+    aiDecision,
+    workflowStage: nextStage,
+    remarks
   };
 }
 
@@ -1578,12 +1761,18 @@ export function getEmployeeCoordinationPortal(session, dbPath = null, env = proc
   const isAdmin = isAuthorizedAdminSession(session, env);
 
   const rawExternalExams = db.prepare(`
-    SELECT a.*, e.title, e.instructions, e.external_url, e.deadline_at, e.status as exam_status
+    SELECT a.*, e.title, e.instructions, e.external_url, e.deadline_at, e.status as exam_status, e.questions_json, e.passing_percent
     FROM external_exam_assignments a
     JOIN external_examinations e ON e.id = a.exam_id
     WHERE LOWER(a.candidate_email) = ?
     ORDER BY a.created_at DESC
-  `).all(email);
+  `).all(email).map((ex) => {
+    const qs = safeJsonParse(ex.questions_json, []);
+    const sanitizedQuestions = ex.status === 'COMPLETED'
+      ? qs
+      : qs.map(({ correctIndex: _c, ...rest }) => rest);
+    return { ...ex, questions: sanitizedQuestions };
+  });
 
   const hasCompletedExternalExam = rawExternalExams.some((ex) => ex.status === 'COMPLETED');
   const accessState = computeSequentialAccessGate({
@@ -1615,8 +1804,8 @@ export function getEmployeeCoordinationPortal(session, dbPath = null, env = proc
   };
 
   // STRICT ACCESS GATING:
-  // 1) External exams ONLY when approved/shortlisted by Admin
-  const externalExams = accessState.applicationApprovedForExam ? rawExternalExams : [];
+  // 1) Assigned Exams show directly when approved/shortlisted OR explicitly assigned by Admin
+  const externalExams = (accessState.applicationApprovedForExam || rawExternalExams.length > 0) ? rawExternalExams : [];
 
   // 2) Live interviews ONLY after exam completed + shortlisted for interview
   const rawInterviews = accessState.interviewAccessUnlocked

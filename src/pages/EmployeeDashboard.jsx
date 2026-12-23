@@ -58,6 +58,7 @@ export default function EmployeeDashboard() {
   const [selectedId, setSelectedId] = useState('');
   const [tab, setTab] = useState('overview');
   const [loading, setLoading] = useState(true);
+  const [examAnswers, setExamAnswers] = useState({});
 
   // Project delivery state
   const [empStatus, setEmpStatus] = useState('In Development');
@@ -173,7 +174,32 @@ export default function EmployeeDashboard() {
 
   const application = coord?.application || null;
   const appHistory = coord?.history || [];
-  const externalExams = examUnlocked ? (coord?.externalExams || []) : [];
+  const externalExams = (examUnlocked || (coord?.externalExams || []).length > 0) ? (coord?.externalExams || []) : [];
+
+  const handleSubmitQuestionPaper = async (ex) => {
+    setError('');
+    setNotice('');
+    setSaving(true);
+    try {
+      const answers = examAnswers[ex.id] || {};
+      const res = await apiRequest(`/api/coordination/candidate/examinations/${encodeURIComponent(ex.id)}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({ answers })
+      });
+      if (res?.success) {
+        setNotice(
+          res.passed
+            ? `✓ Exam Passed (${res.score}/${res.maxScore} = ${res.percentage}% >= 50%)! AI shortlisted you directly for the Interview.`
+            : `Exam Submitted (${res.score}/${res.maxScore} = ${res.percentage}% < 50%). Application auto-terminated.`
+        );
+        await loadWorkspace();
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to submit examination.');
+    } finally {
+      setSaving(false);
+    }
+  };
   const interviews = interviewUnlocked ? (coord?.interviews || []) : [];
   const classes = trainingUnlocked ? ((coord?.classes && coord.classes.length > 0) ? coord.classes : (portal?.training?.classes || [])) : [];
   const materials = trainingUnlocked ? ((coord?.materials && coord.materials.length > 0) ? coord.materials : (portal?.training?.sources || [])) : [];
@@ -777,33 +803,92 @@ export default function EmployeeDashboard() {
               </EnterpriseCard>
             )}
 
-            {/* 4. MY EXAMINATIONS (EXTERNAL LINKS) */}
+            {/* 4. MY EXAMINATIONS (QUESTION PAPER & EXTERNAL LINKS) */}
             {tab === 'examinations' && (
-              <EnterpriseCard title="My Assigned External Examinations" subtitle="Open external assessment URLs provided by KAVRON Founder. Administrator confirms completion & results.">
+              <EnterpriseCard title="My Assigned Examinations" subtitle="Write assigned question papers directly here or open the provided external exam link. Scoring 50% or higher automatically shortlists you for the next step.">
                 {externalExams.length === 0 ? (
-                  <EnterpriseEmptyState icon={Award} title="No External Examinations Assigned" description="When Administrator assigns an external test link to you, it appears here with deadline and results." />
+                  <EnterpriseEmptyState icon={Award} title="No Examinations Assigned" description="When Administrator assigns an examination link or question paper to you, it appears here." />
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '0.85rem' }}>
-                    {externalExams.map((ex) => (
-                      <div key={ex.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <strong style={{ color: '#fff', fontSize: '0.9rem' }}>{ex.title}</strong>
-                          <EnterpriseBadge tone={ex.status === 'COMPLETED' ? 'emerald' : 'blue'}>{ex.status}</EnterpriseBadge>
-                        </div>
-                        {ex.instructions && <p style={{ fontSize: '0.76rem', color: '#cbd5e1', margin: 0 }}>{ex.instructions}</p>}
-                        {ex.deadline_at && <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Deadline: <strong>{ex.deadline_at}</strong></div>}
-                        {ex.status === 'COMPLETED' && (
-                          <div style={{ padding: '0.5rem', borderRadius: '8px', backgroundColor: 'rgba(16,185,129,0.12)', fontSize: '0.76rem', color: '#6ee7b7' }}>
-                            Result: {ex.result_status} {ex.score_summary ? `(${ex.score_summary})` : ''} {ex.admin_remarks ? `— ${ex.admin_remarks}` : ''}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    {externalExams.map((ex) => {
+                      const hasQuestions = Array.isArray(ex.questions) && ex.questions.length > 0;
+                      const ansMap = examAnswers[ex.id] || {};
+                      return (
+                        <div key={ex.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1.1rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <div>
+                              <strong style={{ color: '#fff', fontSize: '1rem' }}>{ex.title}</strong>
+                              <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                                Passing Threshold: {ex.passing_percent || 50}% (AI Auto-Decision)
+                                {ex.deadline_at ? ` • Deadline: ${ex.deadline_at}` : ''}
+                              </div>
+                            </div>
+                            <EnterpriseBadge tone={ex.result_status === 'PASSED' ? 'emerald' : ex.result_status === 'FAILED' ? 'rose' : ex.status === 'COMPLETED' ? 'emerald' : 'blue'}>
+                              {ex.result_status && ex.result_status !== 'PENDING' ? ex.result_status : ex.status}
+                            </EnterpriseBadge>
                           </div>
-                        )}
-                        {ex.exam_status !== 'CLOSED' && (
-                          <button type="button" disabled={saving} onClick={() => handleOpenExternalExam(ex)} className="kav-ent-btn kav-ent-btn-primary" style={{ alignSelf: 'flex-start', fontSize: '0.76rem' }}>
-                            <ExternalLink size={13} /> Open External Examination
-                          </button>
-                        )}
-                      </div>
-                    ))}
+
+                          {ex.instructions && <p style={{ fontSize: '0.8rem', color: '#cbd5e1', margin: 0 }}>{ex.instructions}</p>}
+
+                          {ex.status === 'COMPLETED' && (
+                            <div style={{
+                              padding: '0.65rem 0.85rem',
+                              borderRadius: '10px',
+                              backgroundColor: ex.result_status === 'FAILED' ? 'rgba(239,68,68,0.14)' : 'rgba(16,185,129,0.14)',
+                              border: `1px solid ${ex.result_status === 'FAILED' ? 'rgba(239,68,68,0.4)' : 'rgba(16,185,129,0.4)'}`,
+                              fontSize: '0.8rem',
+                              color: ex.result_status === 'FAILED' ? '#fca5a5' : '#6ee7b7'
+                            }}>
+                              <strong>AI Decision:</strong> {ex.result_status} {ex.score_summary ? `• Score: ${ex.score_summary}` : ''} {ex.admin_remarks ? `— ${ex.admin_remarks}` : ''}
+                            </div>
+                          )}
+
+                          {ex.external_url && ex.exam_status !== 'CLOSED' && (
+                            <button type="button" disabled={saving} onClick={() => handleOpenExternalExam(ex)} className="kav-ent-btn kav-ent-btn-cyan" style={{ alignSelf: 'flex-start', fontSize: '0.78rem' }}>
+                              <ExternalLink size={13} /> Open External Examination Link
+                            </button>
+                          )}
+
+                          {hasQuestions && ex.status !== 'COMPLETED' && ex.exam_status !== 'CLOSED' && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.35rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(148,163,184,0.18)' }}>
+                              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#93c5fd' }}>Question Paper ({ex.questions.length} Questions)</div>
+                              {ex.questions.map((q, qi) => (
+                                <div key={q.id} style={{ padding: '0.75rem', borderRadius: '10px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(148,163,184,0.15)' }}>
+                                  <div style={{ fontSize: '0.84rem', color: '#fff', fontWeight: 600, marginBottom: '0.45rem' }}>
+                                    {qi + 1}. {q.prompt} <span style={{ color: '#94a3b8', fontSize: '0.74rem' }}>({q.marks || 1} mark)</span>
+                                  </div>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                    {(q.options || []).map((opt, oi) => (
+                                      <label key={oi} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: '#cbd5e1', cursor: 'pointer' }}>
+                                        <input
+                                          type="radio"
+                                          name={`q_${ex.id}_${q.id}`}
+                                          checked={Number(ansMap[q.id]) === oi}
+                                          onChange={() => setExamAnswers((prev) => ({
+                                            ...prev,
+                                            [ex.id]: { ...(prev[ex.id] || {}), [q.id]: oi }
+                                          }))}
+                                        />
+                                        <span>{opt}</span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                </div>
+                              ))}
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => handleSubmitQuestionPaper(ex)}
+                                className="kav-ent-btn kav-ent-btn-emerald"
+                                style={{ alignSelf: 'flex-start' }}
+                              >
+                                <CheckCircle2 size={14} /> {saving ? 'Evaluating...' : 'Submit Exam (AI Auto-Evaluate >= 50%)'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </EnterpriseCard>
