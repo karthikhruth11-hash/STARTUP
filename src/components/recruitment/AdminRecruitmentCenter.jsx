@@ -83,6 +83,7 @@ export default function AdminRecruitmentCenter() {
 
   // External Exam Links
   const [examsData, setExamsData] = useState({ exams: [], assignments: [] });
+  const [showQuestionBuilder, setShowQuestionBuilder] = useState(false);
   const [examForm, setExamForm] = useState({
     id: '',
     title: '',
@@ -400,12 +401,12 @@ export default function AdminRecruitmentCenter() {
 
       {/* Step-by-Step Recruitment Navigation */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
           {[
-            { id: 'pipeline', label: `1. Candidates & Approval (${apps.length})`, icon: ShieldCheck },
-            { id: 'exams', label: `2. Assign External Exam (${examsData.exams.length})`, icon: ExternalLink },
-            { id: 'interviews', label: `3. Live Interviews IST (${interviews.length})`, icon: Video },
-            { id: 'directory', label: `4. Hired Employees (${employees.length})`, icon: Users }
+            { id: 'pipeline', label: `Step 1: Approve Candidates (${apps.length})`, icon: ShieldCheck },
+            { id: 'exams', label: `Step 2: Create & Send Exam (${examsData.exams.length})`, icon: ExternalLink },
+            { id: 'interviews', label: `Step 3: Interviews IST (${interviews.length})`, icon: Video },
+            { id: 'directory', label: `Step 4: Active Employees (${employees.length})`, icon: Users }
           ].map((t) => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -415,9 +416,9 @@ export default function AdminRecruitmentCenter() {
                 type="button"
                 onClick={() => setSubTab(t.id)}
                 className={`kav-ent-btn ${active ? 'kav-ent-btn-primary' : 'kav-ent-btn-ghost'}`}
-                style={{ fontSize: '0.78rem', padding: '0.55rem 0.9rem' }}
+                style={{ fontSize: '0.9rem', fontWeight: 700, padding: '0.65rem 1.05rem' }}
               >
-                <Icon size={14} /> {t.label}
+                <Icon size={16} /> {t.label}
               </button>
             );
           })}
@@ -640,153 +641,177 @@ export default function AdminRecruitmentCenter() {
         </div>
       )}
 
-      {/* TAB 2: EXAMINATION QUESTION PAPER & LINKS + AI 50% AUTO-DECISION */}
+      {/* TAB 2: CREATE & SEND EXAM + AI 50% AUTO-DECISION (CLEAN FULL-WIDTH FLOW) */}
       {subTab === 'exams' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div className="kav-ent-card-soft" style={{ padding: '0.9rem 1.1rem', borderColor: 'rgba(56,189,248,0.4)', background: 'rgba(14,165,233,0.08)' }}>
-            <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#38bdf8', marginBottom: '0.35rem' }}>
-              How to Send an Exam to Any Employee (3 Easy Steps)
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div className="kav-ent-card-soft" style={{ padding: '1rem 1.25rem', borderColor: 'rgba(56,189,248,0.4)', background: 'rgba(14,165,233,0.08)' }}>
+            <div style={{ fontSize: '1.02rem', fontWeight: 800, color: '#38bdf8', marginBottom: '0.4rem' }}>
+              How to Send an Exam (3 Simple Steps)
             </div>
-            <div style={{ fontSize: '0.88rem', color: '#e2e8f0', lineHeight: 1.55 }}>
-              <strong>1.</strong> Enter an Exam Title and paste your External Exam Link (or add Question Paper questions below). &nbsp;
-              <strong>2.</strong> Tick the Employee(s)/Candidate(s) you want to test (or tick <em>Send to ALL</em>). &nbsp;
-              <strong>3.</strong> Click <strong>Publish &amp; Assign Exam</strong> — it appears immediately in their <strong>Employee Dashboard → My Examinations</strong>.
+            <div style={{ fontSize: '0.94rem', color: '#f1f5f9', lineHeight: 1.65 }}>
+              <strong>1.</strong> Enter the <strong>Exam Title</strong> and paste your <strong>Exam Link</strong> (or add in-website questions). &nbsp;
+              <strong>2.</strong> Tick the <strong>Employee(s) / Candidate(s)</strong> who should take it. &nbsp;
+              <strong>3.</strong> Click <strong>Publish &amp; Send Exam Now</strong> — it appears immediately in their <strong>Employee Dashboard → My Examinations</strong>.
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(340px, 1fr) minmax(380px, 1.3fr)', gap: '1.15rem', alignItems: 'start' }}>
-          <EnterpriseCard title="Create Question Paper & Exam Link" subtitle="Build an in-portal question paper and/or provide an external link. Candidates scoring >= 50% are auto-shortlisted; below 50% are auto-terminated.">
-            <form onSubmit={handleSaveExternalExam} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <EnterpriseField label="Examination Title *">
-                <input required className="kav-ent-input" value={examForm.title} onChange={(e) => setExamForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Full-Stack Technical Screening Round 1" />
-              </EnterpriseField>
-              <EnterpriseField label="External Examination URL (Optional if Question Paper added)">
-                <input type="url" className="kav-ent-input" value={examForm.externalUrl} onChange={(e) => setExamForm((p) => ({ ...p, externalUrl: e.target.value }))} placeholder="https://forms.gle/... or leave blank for Question Paper only" />
-              </EnterpriseField>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: '0.55rem' }}>
-                <EnterpriseField label="Deadline (IST Date/Time)">
-                  <input className="kav-ent-input" value={examForm.deadlineAt} onChange={(e) => setExamForm((p) => ({ ...p, deadlineAt: e.target.value }))} placeholder="e.g. 2026-12-25 18:00 IST" />
+          <EnterpriseCard title="1. Create & Send Examination" subtitle="Send an external exam link or an in-website question paper. Scoring 50% or more automatically shortlists the candidate for interview.">
+            <form onSubmit={handleSaveExternalExam} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.9rem' }}>
+                <EnterpriseField label="Exam Title *">
+                  <input required className="kav-ent-input" style={{ fontSize: '0.95rem', padding: '0.7rem 0.85rem' }} value={examForm.title} onChange={(e) => setExamForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Technical Screening Test" />
                 </EnterpriseField>
-                <EnterpriseField label="Pass % (AI)">
-                  <input type="number" min={1} max={100} className="kav-ent-input" value={examForm.passingPercent} onChange={(e) => setExamForm((p) => ({ ...p, passingPercent: Number(e.target.value) || 50 }))} />
+                <EnterpriseField label="Exam Link (https://...)">
+                  <input type="url" className="kav-ent-input" style={{ fontSize: '0.95rem', padding: '0.7rem 0.85rem' }} value={examForm.externalUrl} onChange={(e) => setExamForm((p) => ({ ...p, externalUrl: e.target.value }))} placeholder="https://forms.gle/... (optional if adding questions below)" />
                 </EnterpriseField>
               </div>
-              <EnterpriseField label="Instructions">
-                <textarea rows={2} className="kav-ent-textarea" value={examForm.instructions} onChange={(e) => setExamForm((p) => ({ ...p, instructions: e.target.value }))} />
-              </EnterpriseField>
 
-              {/* Question Paper Builder */}
-              <div className="kav-ent-card-soft" style={{ padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#93c5fd' }}>
-                  Question Paper ({examForm.questions.length} Questions)
-                </div>
-                {examForm.questions.map((q, idx) => (
-                  <div key={q.id} style={{ fontSize: '0.74rem', color: '#e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', padding: '0.35rem 0.5rem', background: 'rgba(15,23,42,0.6)', borderRadius: 6 }}>
-                    <span>{idx + 1}. {q.prompt} (Ans: {q.options[q.correctIndex]})</span>
-                    <button type="button" onClick={() => setExamForm((p) => ({ ...p, questions: p.questions.filter((_, i) => i !== idx) }))} className="kav-ent-btn kav-ent-btn-danger" style={{ padding: '0.15rem 0.45rem', fontSize: '0.7rem' }}>Remove</button>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.9rem' }}>
+                <EnterpriseField label="Deadline (IST)">
+                  <input className="kav-ent-input" style={{ fontSize: '0.92rem' }} value={examForm.deadlineAt} onChange={(e) => setExamForm((p) => ({ ...p, deadlineAt: e.target.value }))} placeholder="e.g. 2026-12-28 18:00 IST" />
+                </EnterpriseField>
+                <EnterpriseField label="AI Auto-Shortlist Pass %">
+                  <input type="number" min={1} max={100} className="kav-ent-input" style={{ fontSize: '0.92rem' }} value={examForm.passingPercent} onChange={(e) => setExamForm((p) => ({ ...p, passingPercent: Number(e.target.value) || 50 }))} />
+                </EnterpriseField>
+                <EnterpriseField label="Instructions for Employee">
+                  <input className="kav-ent-input" style={{ fontSize: '0.92rem' }} value={examForm.instructions} onChange={(e) => setExamForm((p) => ({ ...p, instructions: e.target.value }))} />
+                </EnterpriseField>
+              </div>
+
+              {/* Optional Collapsible Question Paper Builder */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowQuestionBuilder((v) => !v)}
+                  className="kav-ent-btn kav-ent-btn-ghost"
+                  style={{ fontSize: '0.88rem', padding: '0.55rem 0.9rem' }}
+                >
+                  {showQuestionBuilder ? 'Hide Question Paper Builder' : `+ Add In-Website Questions (Optional — ${examForm.questions.length} added)`}
+                </button>
+              </div>
+
+              {showQuestionBuilder && (
+                <div className="kav-ent-card-soft" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#93c5fd' }}>
+                    In-Website Question Paper ({examForm.questions.length} Questions)
                   </div>
-                ))}
-                <input className="kav-ent-input" placeholder="Question prompt..." value={newQuestion.prompt} onChange={(e) => setNewQuestion((p) => ({ ...p, prompt: e.target.value }))} />
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
-                  <input className="kav-ent-input" placeholder="Option A" value={newQuestion.optA} onChange={(e) => setNewQuestion((p) => ({ ...p, optA: e.target.value }))} />
-                  <input className="kav-ent-input" placeholder="Option B" value={newQuestion.optB} onChange={(e) => setNewQuestion((p) => ({ ...p, optB: e.target.value }))} />
-                  <input className="kav-ent-input" placeholder="Option C (optional)" value={newQuestion.optC} onChange={(e) => setNewQuestion((p) => ({ ...p, optC: e.target.value }))} />
-                  <input className="kav-ent-input" placeholder="Option D (optional)" value={newQuestion.optD} onChange={(e) => setNewQuestion((p) => ({ ...p, optD: e.target.value }))} />
+                  {examForm.questions.map((q, idx) => (
+                    <div key={q.id} style={{ fontSize: '0.88rem', color: '#e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 0.75rem', background: 'rgba(15,23,42,0.6)', borderRadius: 8 }}>
+                      <span><strong>{idx + 1}.</strong> {q.prompt} <span style={{ color: '#6ee7b7' }}>(Answer: {q.options[q.correctIndex]})</span></span>
+                      <button type="button" onClick={() => setExamForm((p) => ({ ...p, questions: p.questions.filter((_, i) => i !== idx) }))} className="kav-ent-btn kav-ent-btn-danger" style={{ padding: '0.25rem 0.6rem', fontSize: '0.8rem' }}>Remove</button>
+                    </div>
+                  ))}
+                  <input className="kav-ent-input" style={{ fontSize: '0.92rem' }} placeholder="Type your question here..." value={newQuestion.prompt} onChange={(e) => setNewQuestion((p) => ({ ...p, prompt: e.target.value }))} />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem' }}>
+                    <input className="kav-ent-input" placeholder="Option A" value={newQuestion.optA} onChange={(e) => setNewQuestion((p) => ({ ...p, optA: e.target.value }))} />
+                    <input className="kav-ent-input" placeholder="Option B" value={newQuestion.optB} onChange={(e) => setNewQuestion((p) => ({ ...p, optB: e.target.value }))} />
+                    <input className="kav-ent-input" placeholder="Option C (optional)" value={newQuestion.optC} onChange={(e) => setNewQuestion((p) => ({ ...p, optC: e.target.value }))} />
+                    <input className="kav-ent-input" placeholder="Option D (optional)" value={newQuestion.optD} onChange={(e) => setNewQuestion((p) => ({ ...p, optD: e.target.value }))} />
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <select className="kav-ent-select" style={{ maxWidth: '220px' }} value={newQuestion.correctIndex} onChange={(e) => setNewQuestion((p) => ({ ...p, correctIndex: Number(e.target.value) }))}>
+                      <option value={0}>Correct: Option A</option>
+                      <option value={1}>Correct: Option B</option>
+                      <option value={2}>Correct: Option C</option>
+                      <option value={3}>Correct: Option D</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="kav-ent-btn kav-ent-btn-secondary"
+                      style={{ whiteSpace: 'nowrap', fontSize: '0.88rem' }}
+                      onClick={() => {
+                        const opts = [newQuestion.optA, newQuestion.optB, newQuestion.optC, newQuestion.optD].map((s) => s.trim()).filter(Boolean);
+                        if (!newQuestion.prompt.trim() || opts.length < 2) return;
+                        setExamForm((p) => ({
+                          ...p,
+                          questions: [...p.questions, {
+                            id: `Q${Date.now()}`,
+                            prompt: newQuestion.prompt.trim(),
+                            options: opts,
+                            correctIndex: Math.min(newQuestion.correctIndex, opts.length - 1),
+                            marks: 1
+                          }]
+                        }));
+                        setNewQuestion({ prompt: '', optA: '', optB: '', optC: '', optD: '', correctIndex: 0, marks: 1 });
+                      }}
+                    >
+                      + Add Question
+                    </button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
-                  <select className="kav-ent-select" value={newQuestion.correctIndex} onChange={(e) => setNewQuestion((p) => ({ ...p, correctIndex: Number(e.target.value) }))}>
-                    <option value={0}>Correct: Option A</option>
-                    <option value={1}>Correct: Option B</option>
-                    <option value={2}>Correct: Option C</option>
-                    <option value={3}>Correct: Option D</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="kav-ent-btn kav-ent-btn-secondary"
-                    style={{ whiteSpace: 'nowrap', fontSize: '0.74rem' }}
-                    onClick={() => {
-                      const opts = [newQuestion.optA, newQuestion.optB, newQuestion.optC, newQuestion.optD].map((s) => s.trim()).filter(Boolean);
-                      if (!newQuestion.prompt.trim() || opts.length < 2) return;
-                      setExamForm((p) => ({
-                        ...p,
-                        questions: [...p.questions, {
-                          id: `Q${Date.now()}`,
-                          prompt: newQuestion.prompt.trim(),
-                          options: opts,
-                          correctIndex: Math.min(newQuestion.correctIndex, opts.length - 1),
-                          marks: 1
-                        }]
-                      }));
-                      setNewQuestion({ prompt: '', optA: '', optB: '', optC: '', optD: '', correctIndex: 0, marks: 1 });
-                    }}
-                  >
-                    + Add Question
-                  </button>
-                </div>
+              )}
+
+              {/* Step 2: Select Recipients */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', fontSize: '0.96rem', color: '#6ee7b7', fontWeight: 800, cursor: 'pointer', padding: '0.7rem 0.9rem', borderRadius: '10px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.35)' }}>
+                  <input
+                    type="checkbox"
+                    style={{ width: '18px', height: '18px' }}
+                    checked={Boolean(examForm.assignAllApproved)}
+                    onChange={(e) => setExamForm((p) => ({ ...p, assignAllApproved: e.target.checked }))}
+                  />
+                  <span>Send to ALL Approved Employees &amp; Shortlisted Candidates</span>
+                </label>
+
+                <EnterpriseField label="Or Pick Specific Employees / Candidates Below">
+                  {(() => {
+                    const byEmail = new Map();
+                    for (const a of apps.filter((x) => !['APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED'].includes(x.workflowStage))) {
+                      const em = String(a.applicantEmail || a.applicant_email || '').trim().toLowerCase();
+                      if (!em) continue;
+                      const name = a.fullName || a.full_name || em;
+                      byEmail.set(em, { key: em, email: em, name, roleLabel: a.workflowStage, appId: a.id });
+                    }
+                    for (const emp of employees.filter((x) => x.status === 'Active')) {
+                      const em = String(emp.email || '').trim().toLowerCase();
+                      if (!em || byEmail.has(em)) continue;
+                      byEmail.set(em, { key: em, email: em, name: emp.name || em, roleLabel: 'Active Employee', appId: null });
+                    }
+                    const examinees = Array.from(byEmail.values());
+                    return (
+                      <div style={{ maxHeight: '230px', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: '0.55rem', padding: '0.75rem', borderRadius: '10px', border: '1px solid rgba(148,163,184,0.25)', background: 'rgba(15,23,42,0.45)' }}>
+                        {examinees.length === 0 ? (
+                          <div style={{ fontSize: '0.9rem', color: '#94a3b8', padding: '0.35rem' }}>No active employees or shortlisted candidates found yet. Approve candidates in Step 1 first.</div>
+                        ) : examinees.map((person) => {
+                          const checked = (person.appId && examForm.candidateAppIds.includes(person.appId)) || (examForm.candidateEmails || []).includes(person.email);
+                          return (
+                            <label key={person.key} style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', fontSize: '0.92rem', color: '#f8fafc', cursor: 'pointer', padding: '0.55rem 0.75rem', borderRadius: '8px', background: checked ? 'rgba(37,99,235,0.22)' : 'rgba(30,41,59,0.55)', border: `1px solid ${checked ? 'rgba(59,130,246,0.6)' : 'rgba(148,163,184,0.18)'}` }}>
+                              <input
+                                type="checkbox"
+                                style={{ width: '17px', height: '17px' }}
+                                checked={Boolean(checked)}
+                                onChange={(e) => {
+                                  setExamForm((p) => {
+                                    const prevEmails = Array.isArray(p.candidateEmails) ? p.candidateEmails : [];
+                                    const nextEmails = e.target.checked
+                                      ? Array.from(new Set([...prevEmails, person.email]))
+                                      : prevEmails.filter((x) => x !== person.email);
+                                    const nextAppIds = person.appId
+                                      ? (e.target.checked ? Array.from(new Set([...p.candidateAppIds, person.appId])) : p.candidateAppIds.filter((x) => x !== person.appId))
+                                      : p.candidateAppIds;
+                                    return { ...p, candidateAppIds: nextAppIds, candidateEmails: nextEmails };
+                                  });
+                                }}
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 700, color: '#fff' }}>{person.name}</div>
+                                <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{person.email} • {person.roleLabel}</div>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </EnterpriseField>
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.9rem', color: '#6ee7b7', fontWeight: 700, cursor: 'pointer', padding: '0.45rem 0.6rem', borderRadius: '8px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.3)' }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(examForm.assignAllApproved)}
-                  onChange={(e) => setExamForm((p) => ({ ...p, assignAllApproved: e.target.checked }))}
-                />
-                <span>Send Directly to ALL Approved Employees &amp; Shortlisted Candidates</span>
-              </label>
-
-              <EnterpriseField label="Or Select Specific Approved Employees & Shortlisted Candidates">
-                {(() => {
-                  const byEmail = new Map();
-                  for (const a of apps.filter((x) => !['APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED'].includes(x.workflowStage))) {
-                    const em = String(a.applicantEmail || a.applicant_email || '').trim().toLowerCase();
-                    if (!em) continue;
-                    const name = a.fullName || a.full_name || em;
-                    byEmail.set(em, { key: em, email: em, label: `${name} (${a.id}) — ${a.workflowStage}`, appId: a.id });
-                  }
-                  for (const emp of employees.filter((x) => x.status === 'Active')) {
-                    const em = String(emp.email || '').trim().toLowerCase();
-                    if (!em || byEmail.has(em)) continue;
-                    byEmail.set(em, { key: em, email: em, label: `${emp.name} (${emp.employeeId || 'EMPLOYEE'}) — Active Employee`, appId: null });
-                  }
-                  const examinees = Array.from(byEmail.values());
-                  return (
-                    <div style={{ maxHeight: '190px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.45rem', padding: '0.65rem', borderRadius: '10px', border: '1px solid rgba(148,163,184,0.25)' }}>
-                      {examinees.length === 0 ? (
-                        <div style={{ fontSize: '0.86rem', color: '#94a3b8' }}>No active employees or shortlisted candidates yet. Approve &amp; shortlist candidates in Tab 1 first.</div>
-                      ) : examinees.map((person) => {
-                        const checked = (person.appId && examForm.candidateAppIds.includes(person.appId)) || (examForm.candidateEmails || []).includes(person.email);
-                        return (
-                          <label key={person.key} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.88rem', color: '#f1f5f9', cursor: 'pointer', padding: '0.2rem 0' }}>
-                            <input
-                              type="checkbox"
-                              checked={Boolean(checked)}
-                              onChange={(e) => {
-                                setExamForm((p) => {
-                                  const prevEmails = Array.isArray(p.candidateEmails) ? p.candidateEmails : [];
-                                  const nextEmails = e.target.checked
-                                    ? Array.from(new Set([...prevEmails, person.email]))
-                                    : prevEmails.filter((x) => x !== person.email);
-                                  const nextAppIds = person.appId
-                                    ? (e.target.checked ? Array.from(new Set([...p.candidateAppIds, person.appId])) : p.candidateAppIds.filter((x) => x !== person.appId))
-                                    : p.candidateAppIds;
-                                  return { ...p, candidateAppIds: nextAppIds, candidateEmails: nextEmails };
-                                });
-                              }}
-                            />
-                            <span>{person.label}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
-              </EnterpriseField>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button disabled={busy} type="submit" className="kav-ent-btn kav-ent-btn-primary">
-                  <Send size={14} /> {examForm.id ? 'Update Exam Link' : 'Publish & Assign External Exam'}
+              <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <button disabled={busy} type="submit" className="kav-ent-btn kav-ent-btn-primary" style={{ fontSize: '0.96rem', fontWeight: 800, padding: '0.75rem 1.4rem' }}>
+                  <Send size={16} /> {examForm.id ? 'Save Exam Changes' : 'Publish & Send Exam Now'}
                 </button>
                 {examForm.id && (
-                  <button type="button" onClick={() => setExamForm({ id: '', title: '', externalUrl: '', instructions: 'Complete all questions honestly. Scoring 50% or more automatically shortlists you for the interview.', deadlineAt: '', passingPercent: 50, assignAllApproved: false, candidateAppIds: [], candidateEmails: [], questions: [] })} className="kav-ent-btn kav-ent-btn-ghost">
+                  <button type="button" onClick={() => setExamForm({ id: '', title: '', externalUrl: '', instructions: 'Complete all questions honestly. Scoring 50% or more automatically shortlists you for the interview.', deadlineAt: '', passingPercent: 50, assignAllApproved: false, candidateAppIds: [], candidateEmails: [], questions: [] })} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.9rem' }}>
                     Cancel Edit
                   </button>
                 )}
@@ -794,76 +819,79 @@ export default function AdminRecruitmentCenter() {
             </form>
           </EnterpriseCard>
 
-          <EnterpriseCard title="Published Exams & Assigned Employees" subtitle="See every exam sent, who received it, and confirm or review AI 50% decisions.">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+          <EnterpriseCard title="2. Sent Exams & Employee Results" subtitle="Every exam published above and the exact employees/candidates who received it.">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {examsData.exams.map((ex) => (
-                <div key={ex.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <div key={ex.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.9rem 1rem' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontWeight: 800, color: '#fff', fontSize: '0.96rem' }}>{ex.title}</div>
-                    {ex.external_url && <div style={{ fontSize: '0.84rem', color: '#93c5fd', wordBreak: 'break-all', marginTop: '0.15rem' }}>{ex.external_url}</div>}
-                    <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '0.2rem' }}>
+                    <div style={{ fontWeight: 800, color: '#fff', fontSize: '1rem' }}>{ex.title}</div>
+                    {ex.external_url && <div style={{ fontSize: '0.88rem', color: '#93c5fd', wordBreak: 'break-all', marginTop: '0.2rem' }}>{ex.external_url}</div>}
+                    <div style={{ fontSize: '0.84rem', color: '#94a3b8', marginTop: '0.25rem' }}>
                       Pass Threshold: {ex.passing_percent || 50}% {Array.isArray(ex.questions) && ex.questions.length > 0 ? `• ${ex.questions.length} Question(s)` : ''}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                     <EnterpriseBadge tone={ex.status === 'CLOSED' ? 'rose' : 'emerald'}>{ex.status}</EnterpriseBadge>
                     <button
                       type="button"
-                      onClick={() => setExamForm({
-                        id: ex.id,
-                        title: ex.title,
-                        externalUrl: ex.external_url || '',
-                        instructions: ex.instructions || '',
-                        deadlineAt: ex.deadline_at || '',
-                        passingPercent: ex.passing_percent || 50,
-                        assignAllApproved: false,
-                        candidateAppIds: [],
-                        candidateEmails: [],
-                        questions: Array.isArray(ex.questions) ? ex.questions : []
-                      })}
+                      onClick={() => {
+                        setExamForm({
+                          id: ex.id,
+                          title: ex.title,
+                          externalUrl: ex.external_url || '',
+                          instructions: ex.instructions || '',
+                          deadlineAt: ex.deadline_at || '',
+                          passingPercent: ex.passing_percent || 50,
+                          assignAllApproved: false,
+                          candidateAppIds: [],
+                          candidateEmails: [],
+                          questions: Array.isArray(ex.questions) ? ex.questions : []
+                        });
+                        if (Array.isArray(ex.questions) && ex.questions.length > 0) setShowQuestionBuilder(true);
+                      }}
                       className="kav-ent-btn kav-ent-btn-ghost"
-                      style={{ fontSize: '0.8rem', padding: '0.4rem 0.7rem' }}
+                      style={{ fontSize: '0.84rem', padding: '0.45rem 0.8rem' }}
                     >
                       Edit
                     </button>
                     {ex.status !== 'CLOSED' && (
-                      <button type="button" onClick={() => handleCloseExam(ex.id)} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.8rem', padding: '0.4rem 0.7rem' }}>Close</button>
+                      <button type="button" onClick={() => handleCloseExam(ex.id)} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.84rem', padding: '0.45rem 0.8rem' }}>Close</button>
                     )}
                   </div>
                 </div>
               ))}
 
-              <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#f8fafc', marginTop: '0.5rem' }}>
-                Assigned Employees &amp; Results ({examsData.assignments.length})
+              <div style={{ fontSize: '0.96rem', fontWeight: 800, color: '#f8fafc', marginTop: '0.4rem' }}>
+                Employees Who Received Exams ({examsData.assignments.length})
               </div>
               {examsData.assignments.length === 0 ? (
-                <EnterpriseEmptyState icon={Award} title="No Exam Assignments Yet" description="Select an employee or candidate on the left and click Publish & Assign Exam." />
+                <EnterpriseEmptyState icon={Award} title="No Exam Assignments Yet" description="Pick an employee above and click Publish & Send Exam Now." />
               ) : (
                 examsData.assignments.map((asg) => {
                   const d = resultDraft[asg.id] || { score: asg.score ?? '', maxScore: asg.max_score || 100, resultStatus: asg.result_status || 'PASSED', adminRemarks: asg.admin_remarks || '' };
                   return (
-                    <div key={asg.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                    <div key={asg.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '0.9rem 1rem' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                         <div>
-                          <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#fff' }}>
+                          <div style={{ fontSize: '0.96rem', fontWeight: 800, color: '#fff' }}>
                             {asg.applicant_name || asg.candidate_name || asg.candidate_email} — {asg.exam_title}
                           </div>
-                          <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                          <div style={{ fontSize: '0.84rem', color: '#94a3b8', marginTop: '0.15rem' }}>
                             {asg.candidate_email} {asg.score_summary ? `• Score: ${asg.score_summary}` : ''}
                           </div>
                         </div>
                         <EnterpriseBadge tone={asg.status === 'COMPLETED' ? 'emerald' : asg.status === 'OPENED' ? 'blue' : 'amber'}>{asg.status}</EnterpriseBadge>
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '95px 95px 130px 1fr auto', gap: '0.5rem', alignItems: 'center' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '0.6rem', alignItems: 'center' }}>
                         <input type="number" className="kav-ent-input" placeholder="Score" value={d.score} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, score: e.target.value } }))} />
-                        <input type="number" className="kav-ent-input" placeholder="Max" value={d.maxScore} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, maxScore: e.target.value } }))} />
+                        <input type="number" className="kav-ent-input" placeholder="Max (100)" value={d.maxScore} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, maxScore: e.target.value } }))} />
                         <select className="kav-ent-select" value={d.resultStatus} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, resultStatus: e.target.value } }))}>
                           <option value="PASSED">PASSED</option>
                           <option value="FAILED">FAILED</option>
                           <option value="REVIEW">NEEDS REVIEW</option>
                         </select>
                         <input className="kav-ent-input" placeholder="Remarks..." value={d.adminRemarks} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, adminRemarks: e.target.value } }))} />
-                        <button disabled={busy} type="button" onClick={() => handleRecordExamResult(asg.id)} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.82rem' }}>
+                        <button disabled={busy} type="button" onClick={() => handleRecordExamResult(asg.id)} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.86rem', padding: '0.55rem 0.9rem' }}>
                           Confirm Result
                         </button>
                       </div>
@@ -873,7 +901,6 @@ export default function AdminRecruitmentCenter() {
               )}
             </div>
           </EnterpriseCard>
-          </div>
         </div>
       )}
 
