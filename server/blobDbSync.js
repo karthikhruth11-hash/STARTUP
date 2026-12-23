@@ -50,7 +50,8 @@ async function downloadBlobBuffer(latest, token) {
     }
   }
 
-  const resp = await fetch(latest.downloadUrl || latest.url, { cache: 'no-store' });
+  const urlWithBust = `${latest.downloadUrl || latest.url}${(latest.downloadUrl || latest.url).includes('?') ? '&' : '?'}ts=${Date.now()}`;
+  const resp = await fetch(urlWithBust, { cache: 'no-store' });
   if (resp.ok) {
     return Buffer.from(await resp.arrayBuffer());
   }
@@ -121,6 +122,7 @@ export async function syncDbToBlobAfterMutation(dbPath, method = 'GET', statusCo
   if (!token || !dbPath || !String(dbPath).startsWith('/tmp/')) return;
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(method || 'GET').toUpperCase())) return;
   if (statusCode >= 500 || !fs.existsSync(dbPath)) return;
+  if (lastSyncStatus === 'PULL_ERROR') return; // Never overwrite remote Blob if initial pull failed
 
   try {
     try {
@@ -139,6 +141,7 @@ export async function syncDbToBlobAfterMutation(dbPath, method = 'GET', statusCo
         access: cachedAccessMode,
         allowOverwrite: true,
         addRandomSuffix: false,
+        cacheControlMaxAge: 0,
         contentType: 'application/octet-stream',
         token
       });
@@ -148,6 +151,7 @@ export async function syncDbToBlobAfterMutation(dbPath, method = 'GET', statusCo
         access: altMode,
         allowOverwrite: true,
         addRandomSuffix: false,
+        cacheControlMaxAge: 0,
         contentType: 'application/octet-stream',
         token
       });

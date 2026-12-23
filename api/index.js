@@ -22,6 +22,15 @@ export default async function handler(req, res) {
     return;
   }
 
+  const urlPath = String(req.url || '').split('?')[0];
+  if (urlPath === '/api/lifecycle/stream') {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.end(`event: connected\ndata: ${JSON.stringify({ mode: 'serverless', ts: Date.now() })}\n\n`);
+    return;
+  }
+
   const dbPath = process.env.KAVRON_DB_PATH || (process.env.VERCEL ? '/tmp/kavron.db' : null);
   await syncDbFromBlobBeforeRequest(dbPath, req.method, process.env);
   const handled = await handleApiRequest(req, res, process.env, dbPath);
