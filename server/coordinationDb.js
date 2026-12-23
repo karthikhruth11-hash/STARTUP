@@ -184,6 +184,8 @@ export function listAdminCoordinationApplications(query = {}, dbPath = null) {
   } catch { /* ignore sync edge */ }
   const res = listAdminApplications(query, dbPath);
   const apps = (res.applications || []).map((app) => {
+    const email = String(app.applicantEmail || app.applicant_email || '').trim().toLowerCase();
+    const fullName = app.fullName || app.full_name || (email ? email.split('@')[0] : 'Candidate');
     const workflowStage = inferWorkflowStageFromApp(app);
     const extExams = db.prepare(`
       SELECT a.*, e.title as exam_title, e.external_url, e.instructions, e.deadline_at, e.status as exam_status
@@ -191,7 +193,7 @@ export function listAdminCoordinationApplications(query = {}, dbPath = null) {
       JOIN external_examinations e ON e.id = a.exam_id
       WHERE LOWER(a.candidate_email) = ?
       ORDER BY a.created_at DESC
-    `).all(String(app.applicant_email || '').toLowerCase());
+    `).all(email);
 
     const interviews = db.prepare(`
       SELECT * FROM interview_schedules
@@ -207,8 +209,21 @@ export function listAdminCoordinationApplications(query = {}, dbPath = null) {
 
     return {
       ...app,
+      fullName,
+      full_name: fullName,
+      applicantEmail: email,
+      applicant_email: email,
+      mobileNumber: app.mobileNumber || app.mobile_number || '',
+      mobile_number: app.mobileNumber || app.mobile_number || '',
+      preferredDepartment: app.preferredDepartment || app.preferred_department || 'Engineering',
+      preferred_department: app.preferredDepartment || app.preferred_department || 'Engineering',
+      preferredJobRole: app.preferredJobRole || app.preferred_job_role || 'Candidate',
+      preferred_job_role: app.preferredJobRole || app.preferred_job_role || 'Candidate',
+      github_url: app.githubUrl || app.github_url || '',
+      portfolio_url: app.portfolioUrl || app.portfolio_url || '',
+      linkedin_url: app.linkedinUrl || app.linkedin_url || '',
       workflowStage,
-      interviewApproved: Boolean(app.interview_approved || ['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(workflowStage)),
+      interviewApproved: Boolean(app.interviewApproved || app.interview_approved || ['INTERVIEW_APPROVED', 'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED', 'SELECTED', 'HIRED'].includes(workflowStage)),
       externalExams: extExams,
       interviews,
       evaluations

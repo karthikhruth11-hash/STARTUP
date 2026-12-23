@@ -483,17 +483,17 @@ export default function AdminRecruitmentCenter() {
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                        <strong style={{ color: '#fff', fontSize: '0.88rem' }}>{a.full_name}</strong>
+                        <strong style={{ color: '#fff', fontSize: '0.96rem' }}>{a.fullName || a.full_name || a.applicantEmail || 'Candidate'}</strong>
                         <EnterpriseBadge tone={a.workflowStage === 'REJECTED' ? 'rose' : ['SELECTED', 'HIRED'].includes(a.workflowStage) ? 'emerald' : 'blue'}>
                           {a.workflowStage}
                         </EnterpriseBadge>
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.25rem' }}>
-                        {a.id} • {a.applicant_email}
+                      <div style={{ fontSize: '0.84rem', color: '#94a3b8', marginTop: '0.3rem' }}>
+                        {a.id} • {a.applicantEmail || a.applicant_email}
                       </div>
-                      <div style={{ fontSize: '0.73rem', color: '#cbd5e1', marginTop: '0.2rem' }}>
-                        {a.preferred_job_role || 'Candidate'} • {a.preferred_department || 'Engineering'}
-                        {a.interview_approved ? ' • Interview Approved' : ''}
+                      <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginTop: '0.25rem' }}>
+                        {a.preferredJobRole || a.preferred_job_role || 'Candidate'} • {a.preferredDepartment || a.preferred_department || 'Engineering'}
+                        {a.interviewApproved ? ' • Interview Approved' : ''}
                       </div>
                     </button>
                   );
@@ -503,18 +503,18 @@ export default function AdminRecruitmentCenter() {
           </EnterpriseCard>
 
           <EnterpriseCard
-            title={selectedApp ? `${selectedApp.full_name} — ${selectedApp.id}` : 'Select a Candidate'}
-            subtitle={selectedApp ? `${selectedApp.applicant_email} • Stage: ${selectedApp.workflowStage}` : 'Choose a candidate row to review documents and control workflow'}
+            title={selectedApp ? `${selectedApp.fullName || selectedApp.full_name || 'Candidate'} — ${selectedApp.id}` : 'Select a Candidate'}
+            subtitle={selectedApp ? `${selectedApp.applicantEmail || selectedApp.applicant_email || ''} • Stage: ${selectedApp.workflowStage}` : 'Choose a candidate row to review documents and control workflow'}
           >
             {!selectedApp ? (
               <EnterpriseEmptyState icon={ClipboardCheck} title="Select a Candidate Profile" description="Inspect resume, portfolio, skills, 10-stage actions, and employee activation." />
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem', fontSize: '0.78rem' }}>
-                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8' }}>Mobile / Location</span><div style={{ color: '#fff', fontWeight: 700 }}>{selectedApp.mobile_number || 'N/A'} • {selectedApp.city || ''}</div></div>
-                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8' }}>Education</span><div style={{ color: '#fff', fontWeight: 700 }}>{selectedApp.education?.highest_qualification || 'N/A'} ({selectedApp.education?.graduation_year || '-'})</div></div>
-                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8' }}>Languages & Skills</span><div style={{ color: '#fff', fontWeight: 700 }}>{selectedApp.skills?.programming_languages || selectedApp.skills?.frontend_skills || 'N/A'}</div></div>
-                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8' }}>Portfolio / GitHub</span><div style={{ color: '#93c5fd', fontWeight: 700 }}>{selectedApp.github_url || selectedApp.portfolio_url || 'N/A'}</div></div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem', fontSize: '0.88rem' }}>
+                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Mobile / Location</span><div style={{ color: '#fff', fontWeight: 700, marginTop: '0.2rem' }}>{selectedApp.mobileNumber || selectedApp.mobile_number || 'N/A'} {selectedApp.city ? `• ${selectedApp.city}` : ''}</div></div>
+                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Education</span><div style={{ color: '#fff', fontWeight: 700, marginTop: '0.2rem' }}>{selectedApp.education?.highest_qualification || 'N/A'} ({selectedApp.education?.graduation_year || '-'})</div></div>
+                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Languages &amp; Skills</span><div style={{ color: '#fff', fontWeight: 700, marginTop: '0.2rem' }}>{selectedApp.skills?.programming_languages || selectedApp.skills?.frontend_skills || 'N/A'}</div></div>
+                  <div className="kav-ent-card-soft"><span style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Portfolio / GitHub</span><div style={{ color: '#93c5fd', fontWeight: 700, marginTop: '0.2rem', wordBreak: 'break-word' }}>{selectedApp.github_url || selectedApp.githubUrl || selectedApp.portfolio_url || selectedApp.portfolioUrl || 'N/A'}</div></div>
                 </div>
 
                 {selectedApp.documents?.length > 0 && (
@@ -642,7 +642,19 @@ export default function AdminRecruitmentCenter() {
 
       {/* TAB 2: EXAMINATION QUESTION PAPER & LINKS + AI 50% AUTO-DECISION */}
       {subTab === 'exams' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.3fr)', gap: '1rem', alignItems: 'start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div className="kav-ent-card-soft" style={{ padding: '0.9rem 1.1rem', borderColor: 'rgba(56,189,248,0.4)', background: 'rgba(14,165,233,0.08)' }}>
+            <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#38bdf8', marginBottom: '0.35rem' }}>
+              How to Send an Exam to Any Employee (3 Easy Steps)
+            </div>
+            <div style={{ fontSize: '0.88rem', color: '#e2e8f0', lineHeight: 1.55 }}>
+              <strong>1.</strong> Enter an Exam Title and paste your External Exam Link (or add Question Paper questions below). &nbsp;
+              <strong>2.</strong> Tick the Employee(s)/Candidate(s) you want to test (or tick <em>Send to ALL</em>). &nbsp;
+              <strong>3.</strong> Click <strong>Publish &amp; Assign Exam</strong> — it appears immediately in their <strong>Employee Dashboard → My Examinations</strong>.
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(340px, 1fr) minmax(380px, 1.3fr)', gap: '1.15rem', alignItems: 'start' }}>
           <EnterpriseCard title="Create Question Paper & Exam Link" subtitle="Build an in-portal question paper and/or provide an external link. Candidates scoring >= 50% are auto-shortlisted; below 50% are auto-terminated.">
             <form onSubmit={handleSaveExternalExam} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <EnterpriseField label="Examination Title *">
@@ -713,22 +725,23 @@ export default function AdminRecruitmentCenter() {
                 </div>
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: '#6ee7b7', fontWeight: 700, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.9rem', color: '#6ee7b7', fontWeight: 700, cursor: 'pointer', padding: '0.45rem 0.6rem', borderRadius: '8px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.3)' }}>
                 <input
                   type="checkbox"
                   checked={Boolean(examForm.assignAllApproved)}
                   onChange={(e) => setExamForm((p) => ({ ...p, assignAllApproved: e.target.checked }))}
                 />
-                <span>Send Directly to ALL Approved / Shortlisted Employees &amp; Candidates</span>
+                <span>Send Directly to ALL Approved Employees &amp; Shortlisted Candidates</span>
               </label>
 
               <EnterpriseField label="Or Select Specific Approved Employees & Shortlisted Candidates">
                 {(() => {
                   const byEmail = new Map();
                   for (const a of apps.filter((x) => !['APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED'].includes(x.workflowStage))) {
-                    const em = String(a.applicant_email || '').trim().toLowerCase();
+                    const em = String(a.applicantEmail || a.applicant_email || '').trim().toLowerCase();
                     if (!em) continue;
-                    byEmail.set(em, { key: em, email: em, label: `${a.full_name} (${a.id}) — ${a.workflowStage}`, appId: a.id });
+                    const name = a.fullName || a.full_name || em;
+                    byEmail.set(em, { key: em, email: em, label: `${name} (${a.id}) — ${a.workflowStage}`, appId: a.id });
                   }
                   for (const emp of employees.filter((x) => x.status === 'Active')) {
                     const em = String(emp.email || '').trim().toLowerCase();
@@ -737,13 +750,13 @@ export default function AdminRecruitmentCenter() {
                   }
                   const examinees = Array.from(byEmail.values());
                   return (
-                    <div style={{ maxHeight: '165px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.35rem', padding: '0.5rem', borderRadius: '10px', border: '1px solid rgba(148,163,184,0.2)' }}>
+                    <div style={{ maxHeight: '190px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.45rem', padding: '0.65rem', borderRadius: '10px', border: '1px solid rgba(148,163,184,0.25)' }}>
                       {examinees.length === 0 ? (
-                        <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>No active employees or shortlisted candidates yet. Approve &amp; shortlist candidates in Step 1 first.</div>
+                        <div style={{ fontSize: '0.86rem', color: '#94a3b8' }}>No active employees or shortlisted candidates yet. Approve &amp; shortlist candidates in Tab 1 first.</div>
                       ) : examinees.map((person) => {
                         const checked = (person.appId && examForm.candidateAppIds.includes(person.appId)) || (examForm.candidateEmails || []).includes(person.email);
                         return (
-                          <label key={person.key} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.76rem', color: '#e2e8f0', cursor: 'pointer' }}>
+                          <label key={person.key} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.88rem', color: '#f1f5f9', cursor: 'pointer', padding: '0.2rem 0' }}>
                             <input
                               type="checkbox"
                               checked={Boolean(checked)}
@@ -781,39 +794,67 @@ export default function AdminRecruitmentCenter() {
             </form>
           </EnterpriseCard>
 
-          <EnterpriseCard title="Published External Exams & Result Confirmation" subtitle="Opening the link only logs OPENED; only Administrator confirms COMPLETED & scores.">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <EnterpriseCard title="Published Exams & Assigned Employees" subtitle="See every exam sent, who received it, and confirm or review AI 50% decisions.">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
               {examsData.exams.map((ex) => (
-                <div key={ex.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                  <div>
-                    <div style={{ fontWeight: 800, color: '#fff', fontSize: '0.86rem' }}>{ex.title}</div>
-                    <div style={{ fontSize: '0.73rem', color: '#93c5fd' }}>{ex.external_url}</div>
+                <div key={ex.id} className="kav-ent-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontWeight: 800, color: '#fff', fontSize: '0.96rem' }}>{ex.title}</div>
+                    {ex.external_url && <div style={{ fontSize: '0.84rem', color: '#93c5fd', wordBreak: 'break-all', marginTop: '0.15rem' }}>{ex.external_url}</div>}
+                    <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '0.2rem' }}>
+                      Pass Threshold: {ex.passing_percent || 50}% {Array.isArray(ex.questions) && ex.questions.length > 0 ? `• ${ex.questions.length} Question(s)` : ''}
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                  <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
                     <EnterpriseBadge tone={ex.status === 'CLOSED' ? 'rose' : 'emerald'}>{ex.status}</EnterpriseBadge>
-                    <button type="button" onClick={() => setExamForm({ id: ex.id, title: ex.title, externalUrl: ex.external_url, instructions: ex.instructions || '', deadlineAt: ex.deadline_at || '', candidateAppIds: [] })} className="kav-ent-btn kav-ent-btn-ghost" style={{ fontSize: '0.72rem', padding: '0.35rem 0.6rem' }}>Edit</button>
+                    <button
+                      type="button"
+                      onClick={() => setExamForm({
+                        id: ex.id,
+                        title: ex.title,
+                        externalUrl: ex.external_url || '',
+                        instructions: ex.instructions || '',
+                        deadlineAt: ex.deadline_at || '',
+                        passingPercent: ex.passing_percent || 50,
+                        assignAllApproved: false,
+                        candidateAppIds: [],
+                        candidateEmails: [],
+                        questions: Array.isArray(ex.questions) ? ex.questions : []
+                      })}
+                      className="kav-ent-btn kav-ent-btn-ghost"
+                      style={{ fontSize: '0.8rem', padding: '0.4rem 0.7rem' }}
+                    >
+                      Edit
+                    </button>
                     {ex.status !== 'CLOSED' && (
-                      <button type="button" onClick={() => handleCloseExam(ex.id)} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.72rem', padding: '0.35rem 0.6rem' }}>Close</button>
+                      <button type="button" onClick={() => handleCloseExam(ex.id)} className="kav-ent-btn kav-ent-btn-danger" style={{ fontSize: '0.8rem', padding: '0.4rem 0.7rem' }}>Close</button>
                     )}
                   </div>
                 </div>
               ))}
 
-              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#f8fafc', marginTop: '0.5rem' }}>Candidate Assignments & Manual Result Confirmation</div>
+              <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#f8fafc', marginTop: '0.5rem' }}>
+                Assigned Employees &amp; Results ({examsData.assignments.length})
+              </div>
               {examsData.assignments.length === 0 ? (
-                <EnterpriseEmptyState icon={Award} title="No External Exam Assignments" description="Assign an external exam link above to track candidate link visits and confirm results." />
+                <EnterpriseEmptyState icon={Award} title="No Exam Assignments Yet" description="Select an employee or candidate on the left and click Publish & Assign Exam." />
               ) : (
                 examsData.assignments.map((asg) => {
                   const d = resultDraft[asg.id] || { score: asg.score ?? '', maxScore: asg.max_score || 100, resultStatus: asg.result_status || 'PASSED', adminRemarks: asg.admin_remarks || '' };
                   return (
-                    <div key={asg.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fff' }}>
-                          {asg.applicant_name || asg.candidate_email} — {asg.exam_title}
+                    <div key={asg.id} className="kav-ent-card-soft" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <div>
+                          <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#fff' }}>
+                            {asg.applicant_name || asg.candidate_name || asg.candidate_email} — {asg.exam_title}
+                          </div>
+                          <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                            {asg.candidate_email} {asg.score_summary ? `• Score: ${asg.score_summary}` : ''}
+                          </div>
                         </div>
                         <EnterpriseBadge tone={asg.status === 'COMPLETED' ? 'emerald' : asg.status === 'OPENED' ? 'blue' : 'amber'}>{asg.status}</EnterpriseBadge>
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '90px 90px 120px 1fr auto', gap: '0.45rem', alignItems: 'center' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '95px 95px 130px 1fr auto', gap: '0.5rem', alignItems: 'center' }}>
                         <input type="number" className="kav-ent-input" placeholder="Score" value={d.score} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, score: e.target.value } }))} />
                         <input type="number" className="kav-ent-input" placeholder="Max" value={d.maxScore} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, maxScore: e.target.value } }))} />
                         <select className="kav-ent-select" value={d.resultStatus} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, resultStatus: e.target.value } }))}>
@@ -822,7 +863,7 @@ export default function AdminRecruitmentCenter() {
                           <option value="REVIEW">NEEDS REVIEW</option>
                         </select>
                         <input className="kav-ent-input" placeholder="Remarks..." value={d.adminRemarks} onChange={(e) => setResultDraft((p) => ({ ...p, [asg.id]: { ...d, adminRemarks: e.target.value } }))} />
-                        <button disabled={busy} type="button" onClick={() => handleRecordExamResult(asg.id)} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.73rem' }}>
+                        <button disabled={busy} type="button" onClick={() => handleRecordExamResult(asg.id)} className="kav-ent-btn kav-ent-btn-emerald" style={{ fontSize: '0.82rem' }}>
                           Confirm Result
                         </button>
                       </div>
@@ -832,6 +873,7 @@ export default function AdminRecruitmentCenter() {
               )}
             </div>
           </EnterpriseCard>
+          </div>
         </div>
       )}
 
