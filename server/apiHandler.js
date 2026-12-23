@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BUSINESS_CONFIG } from '../src/config/businessConfig.js';
+import { getBlobSyncDiagnostics } from './blobDbSync.js';
 import {
   getCatalog,
   updatePackageInDb,
@@ -416,7 +417,12 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
 
     // 1. Health Check
     if (pathname === '/api/health' && method === 'GET') {
-      return sendJson(res, 200, { ok: true, service: 'KAVRON API', timestamp: new Date().toISOString() }), true;
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'KAVRON API',
+        timestamp: new Date().toISOString(),
+        blobSync: getBlobSyncDiagnostics(dbPath, env)
+      }), true;
     }
 
     // 2. Public Authoritative Catalog (Only enabled packages/services/addons/templates)

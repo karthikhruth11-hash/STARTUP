@@ -521,10 +521,6 @@ export function AppProvider({ children }) {
             setRouteAccessNotice('Access denied: Administrator privileges are restricted.');
             setCurrentPage(homeDest);
             window.history.replaceState(null, '', pathnameForPage(homeDest));
-          } else if (initialPage === 'employee' && !isEmployee && !isAdmin) {
-            setRouteAccessNotice('Access denied: Employee workspace requires an Employee account.');
-            setCurrentPage('dashboard');
-            window.history.replaceState(null, '', '/dashboard');
           } else if (initialPage === 'login' || initialPage === 'register') {
             setCurrentPage(homeDest);
             window.history.replaceState(null, '', pathnameForPage(homeDest));

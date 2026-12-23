@@ -1,14 +1,67 @@
 import fs from 'node:fs';
-import { list, put } from '@vercel/blob';
+import { get, list, put } from '@vercel/blob';
 import { getDb, resetDbConnectionForTests } from './db.js';
 
 const BLOB_PATH = 'kavron-db/kavron.db';
 
-let lastSyncedAtStr = '';
+let lastSyncedStamp = '';
 let lastCheckMs = 0;
+let cachedAccessMode = 'public'; // Auto-detects 'public' vs 'private' store
+let lastSyncStatus = 'IDLE';
+let lastSyncError = '';
+let lastBlobSize = 0;
 
 function getToken(env = process.env) {
   return String(env.BLOB_READ_WRITE_TOKEN || '').trim();
+}
+
+export function getBlobSyncDiagnostics(dbPath = null, env = process.env) {
+  const token = getToken(env);
+  let usersCount = null;
+  let applicationsCount = null;
+  try {
+    if (dbPath && fs.existsSync(dbPath)) {
+      const db = getDb(dbPath);
+      usersCount = Number(db.prepare('SELECT COUNT(*) as c FROM users').get()?.c || 0);
+      const hasApps = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'employee_applications'`).get();
+      if (hasApps) {
+        applicationsCount = Number(db.prepare('SELECT COUNT(*) as c FROM employee_applications').get()?.c || 0);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    blobEnabled: Boolean(token && dbPath && String(dbPath).startsWith('/tmp/')),
+    accessMode: cachedAccessMode,
+    lastSyncStatus,
+    lastSyncError: lastSyncError || null,
+    lastBlobSize,
+    usersCount,
+    applicationsCount
+  };
+}
+
+async function downloadBlobBuffer(latest, token) {
+  if (cachedAccessMode === 'private') {
+    const priv = await get(latest.url, { access: 'private', token });
+    if (priv?.stream) {
+      return Buffer.from(await new Response(priv.stream).arrayBuffer());
+    }
+  }
+
+  const resp = await fetch(latest.downloadUrl || latest.url, { cache: 'no-store' });
+  if (resp.ok) {
+    return Buffer.from(await resp.arrayBuffer());
+  }
+
+  // Fallback to private SDK get if public fetch returned 401/403
+  const priv = await get(latest.url, { access: 'private', token });
+  if (priv?.stream) {
+    cachedAccessMode = 'private';
+    return Buffer.from(await new Response(priv.stream).arrayBuffer());
+  }
+  throw new Error(`Blob download failed (${resp.status})`);
 }
 
 export async function syncDbFromBlobBeforeRequest(dbPath, method = 'GET', env = process.env) {
@@ -19,7 +72,6 @@ export async function syncDbFromBlobBeforeRequest(dbPath, method = 'GET', env = 
   const localExists = fs.existsSync(dbPath);
   const nowMs = Date.now();
 
-  // Always check Blob on cold start (!localExists), on write requests, or if > 1.5s since last read check
   if (localExists && !isWrite && nowMs - lastCheckMs < 1500) {
     return;
   }
@@ -28,21 +80,19 @@ export async function syncDbFromBlobBeforeRequest(dbPath, method = 'GET', env = 
   try {
     const { blobs } = await list({ prefix: BLOB_PATH, limit: 1, token });
     const latest = (blobs || []).find((b) => b.pathname === BLOB_PATH) || blobs?.[0];
-    if (!latest || !latest.url) return;
-
-    const remoteStamp = String(latest.uploadedAt || latest.size || '');
-    if (localExists && remoteStamp && remoteStamp === lastSyncedAtStr) {
+    if (!latest || !latest.url) {
+      lastSyncStatus = 'NO_REMOTE_BLOB_YET';
       return;
     }
 
-    const resp = await fetch(latest.downloadUrl || latest.url, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      cache: 'no-store'
-    });
-    if (!resp.ok) return;
+    const remoteStamp = `${new Date(latest.uploadedAt || 0).getTime()}:${latest.size || 0}`;
+    if (localExists && remoteStamp && remoteStamp === lastSyncedStamp) {
+      lastSyncStatus = 'IN_SYNC';
+      return;
+    }
 
-    const buf = Buffer.from(await resp.arrayBuffer());
-    if (buf.length < 4096) return; // Never overwrite with empty/invalid blob
+    const buf = await downloadBlobBuffer(latest, token);
+    if (!buf || buf.length < 4096) return;
 
     resetDbConnectionForTests();
     for (const suffix of ['-wal', '-shm']) {
@@ -55,9 +105,14 @@ export async function syncDbFromBlobBeforeRequest(dbPath, method = 'GET', env = 
     const tmpWrite = `${dbPath}.dl.${process.pid}.${Date.now()}`;
     fs.writeFileSync(tmpWrite, buf);
     fs.renameSync(tmpWrite, dbPath);
-    lastSyncedAtStr = remoteStamp;
+    lastSyncedStamp = remoteStamp;
+    lastBlobSize = buf.length;
+    lastSyncStatus = 'PULLED_OK';
+    lastSyncError = '';
   } catch (err) {
-    console.warn('[KAVRON BLOB SYNC PULL]', err?.message || err);
+    lastSyncStatus = 'PULL_ERROR';
+    lastSyncError = String(err?.message || err);
+    console.warn('[KAVRON BLOB SYNC PULL]', lastSyncError);
   }
 }
 
@@ -81,31 +136,38 @@ export async function syncDbToBlobAfterMutation(dbPath, method = 'GET', statusCo
     let result = null;
     try {
       result = await put(BLOB_PATH, buf, {
-        access: 'private',
+        access: cachedAccessMode,
         allowOverwrite: true,
         addRandomSuffix: false,
         contentType: 'application/octet-stream',
         token
       });
-    } catch (privErr) {
-      // Fallback if Vercel Blob store is configured as public-only
-      if (/private/i.test(String(privErr?.message || ''))) {
-        result = await put(BLOB_PATH, buf, {
-          access: 'public',
-          allowOverwrite: true,
-          addRandomSuffix: false,
-          contentType: 'application/octet-stream',
-          token
-        });
-      } else {
-        throw privErr;
-      }
+    } catch {
+      const altMode = cachedAccessMode === 'public' ? 'private' : 'public';
+      result = await put(BLOB_PATH, buf, {
+        access: altMode,
+        allowOverwrite: true,
+        addRandomSuffix: false,
+        contentType: 'application/octet-stream',
+        token
+      });
+      cachedAccessMode = altMode;
     }
+
     if (result?.url) {
-      lastSyncedAtStr = String(Date.now());
+      const { blobs } = await list({ prefix: BLOB_PATH, limit: 1, token }).catch(() => ({ blobs: [] }));
+      const latest = (blobs || []).find((b) => b.pathname === BLOB_PATH) || blobs?.[0];
+      lastSyncedStamp = latest
+        ? `${new Date(latest.uploadedAt || 0).getTime()}:${latest.size || buf.length}`
+        : `${Date.now()}:${buf.length}`;
+      lastBlobSize = buf.length;
       lastCheckMs = Date.now();
+      lastSyncStatus = 'PUSHED_OK';
+      lastSyncError = '';
     }
   } catch (err) {
-    console.warn('[KAVRON BLOB SYNC PUSH]', err?.message || err);
+    lastSyncStatus = 'PUSH_ERROR';
+    lastSyncError = String(err?.message || err);
+    console.warn('[KAVRON BLOB SYNC PUSH]', lastSyncError);
   }
 }
