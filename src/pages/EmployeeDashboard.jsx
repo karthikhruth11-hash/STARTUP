@@ -592,7 +592,23 @@ export default function EmployeeDashboard() {
           >
             {/* 1. OVERVIEW */}
             {tab === 'overview' && (
-              trainingUnlocked ? (
+              <>
+                {externalExams.some((ex) => ex.status !== 'COMPLETED') && (
+                  <div className="kav-ent-card-soft" style={{ marginBottom: '1rem', borderColor: 'rgba(56,189,248,0.45)', background: 'rgba(14,165,233,0.12)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <div>
+                      <div style={{ fontWeight: 800, color: '#38bdf8', fontSize: '0.9rem' }}>
+                        Examination Assigned — Ready to Write ({externalExams.filter((ex) => ex.status !== 'COMPLETED').length} Pending)
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: '#e2e8f0', marginTop: '0.15rem' }}>
+                        Open your assigned examination link or complete the question paper. Scoring 50% or more automatically shortlists you for the interview.
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => setTab('examinations')} className="kav-ent-btn kav-ent-btn-primary">
+                      <Award size={14} /> Go to My Examinations
+                    </button>
+                  </div>
+                )}
+                {trainingUnlocked ? (
                 <EnterpriseCard
                   title="Training Employee Portal — Full-Stack Curriculum Taught Personally by Karthik C."
                   subtitle={`Founding Policy: First ${trainingPolicy.freeSlotsLimit || 20} trainees train at ₹0 (Free). Members joining after 20 pay ₹${Number(trainingPolicy.postLimitFeeInr || 3000).toLocaleString('en-IN')}/month.`}
@@ -711,7 +727,8 @@ export default function EmployeeDashboard() {
                   </EnterpriseCard>
                 </div>
               </div>
-              )
+              )}
+              </>
             )}
 
             {/* 2. MY PROFILE & SETTINGS */}

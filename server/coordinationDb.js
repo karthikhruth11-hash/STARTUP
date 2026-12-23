@@ -429,10 +429,19 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
         .filter((e) => e.includes('@'))
     ));
 
+    if (action === 'CREATE' && emails.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Please select at least one employee or shortlisted candidate (or check "Send Directly to ALL Approved Employees & Candidates").'
+      };
+    }
+
     const examRow = db.prepare(`SELECT * FROM external_examinations WHERE id = ?`).get(examId);
     for (const email of emails) {
+      const activeEmp = db.prepare(`SELECT id FROM users WHERE LOWER(email) = ? AND (role = 'EMPLOYEE' OR extra_json LIKE '%"staffWorker":true%') AND status = 'Active'`).get(email);
       const app = db.prepare(`SELECT id, full_name, workflow_stage, status FROM employee_applications WHERE LOWER(applicant_email) = ? ORDER BY updated_at DESC LIMIT 1`).get(email);
-      if (app) {
+      if (app && !activeEmp) {
         const st = inferWorkflowStageFromApp(app);
         if (['APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED'].includes(st)) {
           return {
@@ -479,7 +488,7 @@ export async function adminManageExternalExams(session, payload = {}, dbPath = n
       });
     }
 
-    return { ok: true, exam: examRow };
+    return { ok: true, exam: examRow, assignedCount: emails.length };
   }
 
   if (action === 'CLOSE') {

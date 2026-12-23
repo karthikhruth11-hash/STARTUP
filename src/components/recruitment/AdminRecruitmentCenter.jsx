@@ -92,6 +92,7 @@ export default function AdminRecruitmentCenter() {
     passingPercent: 50,
     assignAllApproved: false,
     candidateAppIds: [],
+    candidateEmails: [],
     questions: []
   });
   const [newQuestion, setNewQuestion] = useState({
@@ -253,15 +254,19 @@ export default function AdminRecruitmentCenter() {
     setNotice('');
     setBusy(true);
     try {
-      await apiRequest('/api/coordination/admin/examinations', {
+      const res = await apiRequest('/api/coordination/admin/examinations', {
         method: 'POST',
         body: JSON.stringify({
           action: examForm.id ? 'UPDATE' : 'CREATE',
           ...examForm
         })
       });
-      setNotice(examForm.id ? 'Examination updated.' : 'Examination & question paper published to selected employees/candidates.');
-      setExamForm({ id: '', title: '', externalUrl: '', instructions: 'Complete all questions honestly. Scoring 50% or more automatically shortlists you for the interview.', deadlineAt: '', passingPercent: 50, assignAllApproved: false, candidateAppIds: [], questions: [] });
+      setNotice(
+        examForm.id
+          ? `Examination updated (${res?.assignedCount ?? 0} recipient(s) synced).`
+          : `Examination & question paper published and assigned to ${res?.assignedCount ?? 0} employee(s)/candidate(s).`
+      );
+      setExamForm({ id: '', title: '', externalUrl: '', instructions: 'Complete all questions honestly. Scoring 50% or more automatically shortlists you for the interview.', deadlineAt: '', passingPercent: 50, assignAllApproved: false, candidateAppIds: [], candidateEmails: [], questions: [] });
       await loadAll();
     } catch (err) {
       setError(err.message || 'Unable to save examination.');
@@ -717,35 +722,58 @@ export default function AdminRecruitmentCenter() {
                 <span>Send Directly to ALL Approved / Shortlisted Employees &amp; Candidates</span>
               </label>
 
-              <EnterpriseField label="Or Select Specific Approved & Shortlisted Persons">
-                <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.35rem', padding: '0.5rem', borderRadius: '10px', border: '1px solid rgba(148,163,184,0.2)' }}>
-                  {apps.filter((a) => !['APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED'].includes(a.workflowStage)).length === 0 ? (
-                    <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>No shortlisted candidates yet. Approve &amp; shortlist candidates in Step 1 first.</div>
-                  ) : apps.filter((a) => !['APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED'].includes(a.workflowStage)).map((a) => (
-                    <label key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.76rem', color: '#e2e8f0', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={examForm.candidateAppIds.includes(a.id)}
-                        onChange={(e) => {
-                          setExamForm((p) => ({
-                            ...p,
-                            candidateAppIds: e.target.checked
-                              ? [...p.candidateAppIds, a.id]
-                              : p.candidateAppIds.filter((x) => x !== a.id)
-                          }));
-                        }}
-                      />
-                      <span>{a.full_name} ({a.id}) — {a.workflowStage}</span>
-                    </label>
-                  ))}
-                </div>
+              <EnterpriseField label="Or Select Specific Approved Employees & Shortlisted Candidates">
+                {(() => {
+                  const byEmail = new Map();
+                  for (const a of apps.filter((x) => !['APPLICATION_RECEIVED', 'UNDER_REVIEW', 'REJECTED'].includes(x.workflowStage))) {
+                    const em = String(a.applicant_email || '').trim().toLowerCase();
+                    if (!em) continue;
+                    byEmail.set(em, { key: em, email: em, label: `${a.full_name} (${a.id}) — ${a.workflowStage}`, appId: a.id });
+                  }
+                  for (const emp of employees.filter((x) => x.status === 'Active')) {
+                    const em = String(emp.email || '').trim().toLowerCase();
+                    if (!em || byEmail.has(em)) continue;
+                    byEmail.set(em, { key: em, email: em, label: `${emp.name} (${emp.employeeId || 'EMPLOYEE'}) — Active Employee`, appId: null });
+                  }
+                  const examinees = Array.from(byEmail.values());
+                  return (
+                    <div style={{ maxHeight: '165px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.35rem', padding: '0.5rem', borderRadius: '10px', border: '1px solid rgba(148,163,184,0.2)' }}>
+                      {examinees.length === 0 ? (
+                        <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>No active employees or shortlisted candidates yet. Approve &amp; shortlist candidates in Step 1 first.</div>
+                      ) : examinees.map((person) => {
+                        const checked = (person.appId && examForm.candidateAppIds.includes(person.appId)) || (examForm.candidateEmails || []).includes(person.email);
+                        return (
+                          <label key={person.key} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.76rem', color: '#e2e8f0', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(checked)}
+                              onChange={(e) => {
+                                setExamForm((p) => {
+                                  const prevEmails = Array.isArray(p.candidateEmails) ? p.candidateEmails : [];
+                                  const nextEmails = e.target.checked
+                                    ? Array.from(new Set([...prevEmails, person.email]))
+                                    : prevEmails.filter((x) => x !== person.email);
+                                  const nextAppIds = person.appId
+                                    ? (e.target.checked ? Array.from(new Set([...p.candidateAppIds, person.appId])) : p.candidateAppIds.filter((x) => x !== person.appId))
+                                    : p.candidateAppIds;
+                                  return { ...p, candidateAppIds: nextAppIds, candidateEmails: nextEmails };
+                                });
+                              }}
+                            />
+                            <span>{person.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </EnterpriseField>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button disabled={busy} type="submit" className="kav-ent-btn kav-ent-btn-primary">
                   <Send size={14} /> {examForm.id ? 'Update Exam Link' : 'Publish & Assign External Exam'}
                 </button>
                 {examForm.id && (
-                  <button type="button" onClick={() => setExamForm({ id: '', title: '', externalUrl: '', instructions: '', deadlineAt: '', candidateAppIds: [] })} className="kav-ent-btn kav-ent-btn-ghost">
+                  <button type="button" onClick={() => setExamForm({ id: '', title: '', externalUrl: '', instructions: 'Complete all questions honestly. Scoring 50% or more automatically shortlists you for the interview.', deadlineAt: '', passingPercent: 50, assignAllApproved: false, candidateAppIds: [], candidateEmails: [], questions: [] })} className="kav-ent-btn kav-ent-btn-ghost">
                     Cancel Edit
                   </button>
                 )}
