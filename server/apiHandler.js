@@ -20,6 +20,7 @@ import {
   getOrdersFromDb,
   authenticateUser,
   registerUserInDb,
+  resetPasswordWithOtp,
   getSessionByToken,
   deleteSessionByToken,
   getAllUsersFromDb,
@@ -529,6 +530,16 @@ export async function handleApiRequest(req, res, env = process.env, dbPath = nul
         user: result.user,
         token: result.token,
         redirectTo: result.user.role === 'ADMIN' ? '/admin' : '/dashboard'
+      }), true;
+    }
+
+    if (pathname === '/api/auth/reset-password' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = resetPasswordWithOtp(body, dbPath, env);
+      return sendJson(res, result.ok ? 200 : (result.status || 400), {
+        success: Boolean(result.ok),
+        message: result.message,
+        error: result.error
       }), true;
     }
 

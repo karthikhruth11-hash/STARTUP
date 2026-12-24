@@ -1342,6 +1342,99 @@ export function authenticateUser({ emailOrPhone, password, priorToken = '' }, db
   return { ok: true, user, token };
 }
 
+export function resetPasswordWithOtp(payload, dbPath = null, env = process.env) {
+  const db = getDb(dbPath);
+  const cleanEmail = String(payload?.email || '').trim().toLowerCase();
+  const verificationToken = String(payload?.verificationToken || '').trim();
+  const newPassword = String(payload?.newPassword || '');
+
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+    return { ok: false, status: 400, error: 'A valid registered email address is required.' };
+  }
+  if (!verificationToken) {
+    return { ok: false, status: 400, error: 'OTP verification token is required. Verify your 6-digit code first.' };
+  }
+  if (newPassword.length < 6) {
+    return { ok: false, status: 400, error: 'New password must be at least 6 characters.' };
+  }
+
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const userRow = db.prepare('SELECT * FROM users WHERE LOWER(email) = ?').get(cleanEmail);
+  if (!userRow) {
+    return { ok: false, status: 404, error: 'No account found with that email address.' };
+  }
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const tokenClaim = db.prepare(`
+      UPDATE otp_challenges
+      SET status = 'used'
+      WHERE verification_token = ?
+        AND LOWER(email) = ?
+        AND purpose = 'password_reset'
+        AND status = 'consumed'
+        AND verification_expires_at > ?
+    `).run(verificationToken, cleanEmail, nowMs);
+
+    let verifiedBySignedToken = tokenClaim.changes === 1;
+    if (!verifiedBySignedToken) {
+      const secret = resolveOtpHmacSecret(env, dbPath);
+      const signed = verifySignedTokenPayload(secret, verificationToken);
+      if (
+        signed &&
+        signed.email === cleanEmail &&
+        signed.purpose === 'password_reset' &&
+        Number(signed.expiresAt) > nowMs
+      ) {
+        const usedCheck = db.prepare(`SELECT status FROM otp_challenges WHERE verification_token = ?`).get(verificationToken);
+        if (!usedCheck) {
+          db.prepare(`
+            INSERT INTO otp_challenges (
+              id, email, purpose, user_name, otp_hash, salt, expires_at, attempts, max_attempts,
+              last_sent_at, consumed_at, verification_token, verification_expires_at, status, delivery_provider, delivery_status, ip_address, created_at
+            ) VALUES (?, ?, 'password_reset', ?, 'signed_v1', 'signed', ?, 0, 5, ?, ?, ?, ?, 'used', 'signed_token', 'sent', '127.0.0.1', ?)
+          `).run(
+            `rst_${crypto.randomUUID()}`,
+            cleanEmail,
+            userRow.name || cleanEmail,
+            Number(signed.expiresAt),
+            nowMs,
+            now,
+            verificationToken,
+            Number(signed.expiresAt),
+            now
+          );
+          verifiedBySignedToken = true;
+        }
+      }
+    }
+
+    if (!verifiedBySignedToken) {
+      db.exec('ROLLBACK');
+      return {
+        ok: false,
+        status: 403,
+        error: 'Password reset verification code is invalid or expired. Please request a new OTP.'
+      };
+    }
+
+    const nextHash = hashPassword(newPassword);
+    db.prepare('UPDATE users SET password_hash = ?, is_verified = 1, updated_at = ? WHERE id = ?')
+      .run(nextHash, now, userRow.id);
+    logAudit(db, cleanEmail, 'PASSWORD_RESET_OTP', 'Password reset using verified 6-digit email OTP');
+    db.exec('COMMIT');
+    return {
+      ok: true,
+      status: 200,
+      message: 'Password updated successfully! You can now sign in with your new password.'
+    };
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    return { ok: false, status: 500, error: err?.message || 'Failed to reset password.' };
+  }
+}
+
 export function registerUserInDb(payload, dbPath = null, env = process.env) {
   const db = getDb(dbPath);
   const cleanName = String(payload.name || '').trim();

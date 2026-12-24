@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { apiRequest } from '../utils/apiClient';
 import { BUSINESS_CONFIG } from '../config/businessConfig';
 import { 
   Sparkles, 
@@ -23,6 +24,234 @@ import {
   ChevronRight,
   LogIn
 } from 'lucide-react';
+
+/**
+ * ============================================================================
+ * SHARED FORGOT PASSWORD (EMAIL OTP RESET) PANEL
+ * ============================================================================
+ */
+function ForgotPasswordOtpPanel({
+  initialEmail = '',
+  accentColor = '#4f46e5',
+  onBack,
+  onSuccess
+}) {
+  const [resetEmail, setResetEmail] = useState(() => (initialEmail.includes('@') ? initialEmail : ''));
+  const [otpCode, setOtpCode] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [panelError, setPanelError] = useState('');
+  const [panelInfo, setPanelInfo] = useState('');
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setInterval(() => setCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearInterval(t);
+  }, [cooldown]);
+
+  const handleSendResetOtp = async () => {
+    setPanelError('');
+    setPanelInfo('');
+    const clean = resetEmail.trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean)) {
+      setPanelError('Please enter your registered email address.');
+      return;
+    }
+    setSending(true);
+    try {
+      const res = await apiRequest('/api/auth/send-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email: clean, purpose: 'password_reset', userName: clean.split('@')[0] })
+      });
+      setOtpSent(true);
+      setOtpCode('');
+      setChallengeToken(res.challengeToken || '');
+      setCooldown(res.cooldownSeconds || 60);
+      setPanelInfo(res.message || `6-digit reset OTP sent to ${clean}. Check your inbox (expires in 5 minutes).`);
+    } catch (err) {
+      if (err?.retryAfterSeconds && cooldown === 0) {
+        setCooldown(Math.min(60, err.retryAfterSeconds));
+      }
+      setPanelError(err.message || 'Unable to send reset OTP.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleResetSubmit = async (e) => {
+    e.preventDefault();
+    setPanelError('');
+    setPanelInfo('');
+    const clean = resetEmail.trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean)) {
+      setPanelError('Please enter your registered email address.');
+      return;
+    }
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setPanelError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPanelError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPanelError('New password and confirmation do not match.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const verifyRes = await apiRequest('/api/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: clean,
+          otp: otpCode.trim(),
+          purpose: 'password_reset',
+          challengeToken
+        })
+      });
+      const resetRes = await apiRequest('/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: clean,
+          verificationToken: verifyRes.verificationToken,
+          newPassword
+        })
+      });
+      onSuccess(clean, resetRes.message || 'Password updated! Sign in with your new password.');
+    } catch (err) {
+      setPanelError(err.message || 'Failed to verify OTP or reset password.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleResetSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <strong style={{ color: '#fff', fontSize: '0.96rem' }}>Reset Password via Email OTP</strong>
+        <button
+          type="button"
+          onClick={onBack}
+          style={{ background: 'none', border: 'none', color: '#93c5fd', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+        >
+          ← Back to Sign In
+        </button>
+      </div>
+
+      {panelError && (
+        <div style={{ padding: '0.75rem 0.9rem', backgroundColor: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', borderRadius: '10px', color: '#fca5a5', fontSize: '0.82rem' }}>
+          {panelError}
+        </div>
+      )}
+      {panelInfo && (
+        <div style={{ padding: '0.75rem 0.9rem', backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '10px', color: '#6ee7b7', fontSize: '0.82rem' }}>
+          {panelInfo}
+        </div>
+      )}
+
+      <div>
+        <label style={{ display: 'block', fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.35rem' }}>
+          Registered Email Address *
+        </label>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <input
+            type="email"
+            required
+            placeholder="you@example.com"
+            value={resetEmail}
+            onChange={(e) => setResetEmail(e.target.value)}
+            className="form-control"
+            style={{ flex: 1, fontSize: '0.88rem' }}
+          />
+          <button
+            type="button"
+            disabled={sending || cooldown > 0}
+            onClick={handleSendResetOtp}
+            className="btn btn-primary"
+            style={{ whiteSpace: 'nowrap', backgroundColor: accentColor, borderColor: accentColor, fontSize: '0.8rem', fontWeight: 700, padding: '0.55rem 0.9rem', borderRadius: '10px' }}
+          >
+            {sending ? 'Sending...' : cooldown > 0 ? `Resend (${cooldown}s)` : otpSent ? 'Resend OTP' : 'Send OTP'}
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <label style={{ display: 'block', fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.35rem' }}>
+          6-Digit Email OTP *
+        </label>
+        <input
+          type="text"
+          inputMode="numeric"
+          maxLength={6}
+          required
+          placeholder="Enter 6-digit OTP"
+          value={otpCode}
+          onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          className="form-control"
+          style={{ fontSize: '1.05rem', letterSpacing: '0.25em', textAlign: 'center', fontWeight: 700 }}
+        />
+      </div>
+
+      <div>
+        <label style={{ display: 'block', fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.35rem' }}>
+          New Password (min 6 characters) *
+        </label>
+        <div style={{ position: 'relative' }}>
+          <input
+            type={showNewPass ? 'text' : 'password'}
+            required
+            minLength={6}
+            placeholder="Create new password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="form-control"
+            style={{ paddingRight: '2.5rem', fontSize: '0.88rem' }}
+          />
+          <button
+            type="button"
+            onClick={() => setShowNewPass((v) => !v)}
+            style={{ position: 'absolute', right: '0.85rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}
+          >
+            {showNewPass ? <EyeOff size={15} /> : <Eye size={15} />}
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <label style={{ display: 'block', fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.35rem' }}>
+          Confirm New Password *
+        </label>
+        <input
+          type={showNewPass ? 'text' : 'password'}
+          required
+          minLength={6}
+          placeholder="Re-enter new password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          className="form-control"
+          style={{ fontSize: '0.88rem' }}
+        />
+      </div>
+
+      <button
+        type="submit"
+        disabled={submitting}
+        className="btn btn-primary"
+        style={{ width: '100%', padding: '0.85rem', fontSize: '0.92rem', fontWeight: 800, backgroundColor: accentColor, borderColor: accentColor, borderRadius: '12px' }}
+      >
+        {submitting ? 'Verifying OTP & Saving...' : 'Verify OTP & Reset Password'}
+      </button>
+    </form>
+  );
+}
 
 /**
  * ============================================================================
@@ -59,6 +288,7 @@ export function ClientAuthPage({ defaultMode = 'login' }) {
 
   // Sign In States
   const [loginMethod, setLoginMethod] = useState('otp'); // 'otp' | 'password'
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -562,7 +792,23 @@ export function ClientAuthPage({ defaultMode = 'login' }) {
         {/* ============================================================
             TAB 1: CLIENT SIGN IN FORM
            ============================================================ */}
-        {mode === 'login' && (
+        {mode === 'login' && showForgotPassword && (
+          <ForgotPasswordOtpPanel
+            initialEmail={loginIdentifier}
+            accentColor="#4f46e5"
+            onBack={() => { setShowForgotPassword(false); setError(''); }}
+            onSuccess={(emailUsed, msg) => {
+              setShowForgotPassword(false);
+              setLoginMethod('password');
+              setLoginIdentifier(emailUsed);
+              setLoginPassword('');
+              setError('');
+              setSuccessNotice(msg);
+            }}
+          />
+        )}
+
+        {mode === 'login' && !showForgotPassword && (
           <form onSubmit={handleLoginSubmit}>
             {/* Method Picker */}
             <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem' }}>
@@ -695,9 +941,18 @@ export function ClientAuthPage({ defaultMode = 'login' }) {
             {/* Password Input */}
             {loginMethod === 'password' && (
               <div style={{ marginBottom: '1.5rem' }}>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.4rem' }}>
-                  Account Password *
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                  <label style={{ fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600 }}>
+                    Account Password *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => { setShowForgotPassword(true); setError(''); setSuccessNotice(''); }}
+                    style={{ background: 'none', border: 'none', color: '#818cf8', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Forgot Password? Reset via OTP
+                  </button>
+                </div>
                 <div style={{ position: 'relative' }}>
                   <Lock size={15} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
                   <input
@@ -1040,6 +1295,7 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
   const [workerIdentifier, setWorkerIdentifier] = useState('');
   const [workerPassword, setWorkerPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showWorkerForgotPassword, setShowWorkerForgotPassword] = useState(false);
 
   // Application / Registration States
   const [name, setName] = useState('');
@@ -1439,7 +1695,22 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
         {/* ============================================================
             TAB 1: WORKER SIGN IN
            ============================================================ */}
-        {mode === 'login' && (
+        {mode === 'login' && showWorkerForgotPassword && (
+          <ForgotPasswordOtpPanel
+            initialEmail={workerIdentifier}
+            accentColor="#0284c7"
+            onBack={() => { setShowWorkerForgotPassword(false); setError(''); }}
+            onSuccess={(emailUsed, msg) => {
+              setShowWorkerForgotPassword(false);
+              setWorkerIdentifier(emailUsed);
+              setWorkerPassword('');
+              setError('');
+              setSuccessNotice(msg);
+            }}
+          />
+        )}
+
+        {mode === 'login' && !showWorkerForgotPassword && (
           <form onSubmit={handleWorkerLogin}>
             <div style={{ marginBottom: '1.25rem' }}>
               <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.4rem' }}>
@@ -1460,9 +1731,18 @@ export function WorkerAuthPage({ defaultMode = 'login' }) {
             </div>
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '0.4rem' }}>
-                Password / Passkey *
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                <label style={{ fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600 }}>
+                  Password / Passkey *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => { setShowWorkerForgotPassword(true); setError(''); setSuccessNotice(''); }}
+                  style={{ background: 'none', border: 'none', color: '#38bdf8', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Forgot Password? Reset via OTP
+                </button>
+              </div>
               <div style={{ position: 'relative' }}>
                 <Lock size={15} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
                 <input

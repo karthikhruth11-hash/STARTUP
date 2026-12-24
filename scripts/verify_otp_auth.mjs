@@ -397,7 +397,50 @@ async function runTests() {
     const adminAfterLogout = await httpJson(baseUrl, '/api/auth/session', { token: adminLogin.data.token });
     assert.equal(adminAfterLogout.status, 401, 'Signed session token MUST be rejected after logout');
 
-    console.log('\n✅ ALL 17 OTP, CROSS-CONTAINER SERVERLESS & SESSION SECURITY SCENARIOS PASSED SUCCESSFULLY!');
+    console.log('18. Test Forgot Password via Email OTP (send-otp -> verify-otp -> reset-password -> old fails / new succeeds)...');
+    db.prepare(`DELETE FROM otp_rate_limits`).run();
+    const resetSend = await httpJson(baseUrl, '/api/auth/send-otp', {
+      method: 'POST',
+      body: { email: testEmail, purpose: 'password_reset' }
+    });
+    assert.equal(resetSend.status, 200);
+    assert.ok(resetSend.data.challengeToken);
+    const resetMail = deliveredMailQueue[deliveredMailQueue.length - 1];
+    const resetOtpMatch = String(resetMail.text || '').match(/\b(\d{6})\b/);
+    assert.ok(resetOtpMatch, 'Password reset email must contain 6-digit OTP');
+
+    const resetVerify = await httpJson(baseUrl, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { email: testEmail, otp: resetOtpMatch[1], purpose: 'password_reset', challengeToken: resetSend.data.challengeToken }
+    });
+    assert.equal(resetVerify.status, 200);
+    assert.ok(resetVerify.data.verificationToken);
+
+    const resetApply = await httpJson(baseUrl, '/api/auth/reset-password', {
+      method: 'POST',
+      body: { email: testEmail, verificationToken: resetVerify.data.verificationToken, newPassword: 'BrandNewPassword#99' }
+    });
+    assert.equal(resetApply.status, 200);
+
+    const reuseReset = await httpJson(baseUrl, '/api/auth/reset-password', {
+      method: 'POST',
+      body: { email: testEmail, verificationToken: resetVerify.data.verificationToken, newPassword: 'AnotherPassword#99' }
+    });
+    assert.equal(reuseReset.status, 403, 'Single-use password_reset verificationToken must be rejected on reuse');
+
+    const oldPassLogin = await httpJson(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { emailOrPhone: testEmail, password: 'StrongPassword#2026' }
+    });
+    assert.equal(oldPassLogin.status, 401, 'Old password must fail after OTP reset');
+
+    const newPassLogin = await httpJson(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { emailOrPhone: testEmail, password: 'BrandNewPassword#99' }
+    });
+    assert.equal(newPassLogin.status, 200, 'New password must sign in cleanly after OTP reset');
+
+    console.log('\n✅ ALL 18 OTP, CROSS-CONTAINER SERVERLESS, PASSWORD RESET & SESSION SECURITY SCENARIOS PASSED SUCCESSFULLY!');
   } finally {
     await new Promise((r) => server.close(r));
     cleanupTestDb();

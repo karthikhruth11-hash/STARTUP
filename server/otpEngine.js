@@ -22,7 +22,7 @@ const MAX_SENDS_PER_EMAIL = 5;
 const MAX_SENDS_PER_IP = 15;
 const MAX_VERIFIES_PER_IP = 25;
 
-const ALLOWED_PURPOSES = new Set(['login', 'register', 'verify_email', 'admin_verification']);
+const ALLOWED_PURPOSES = new Set(['login', 'register', 'verify_email', 'admin_verification', 'password_reset']);
 
 export function normalizeEmail(rawEmail) {
   const cleaned = String(rawEmail || '').trim().toLowerCase();
@@ -38,6 +38,7 @@ export function normalizeEmail(rawEmail) {
 export function normalizePurpose(rawPurpose) {
   const lower = String(rawPurpose || 'login').trim().toLowerCase();
   if (ALLOWED_PURPOSES.has(lower)) return lower;
+  if (lower.includes('reset') || lower.includes('forgot') || lower.includes('password')) return 'password_reset';
   if (lower.includes('register') || lower.includes('registration') || lower.includes('staff')) return 'register';
   if (lower.includes('admin')) return 'admin_verification';
   if (lower.includes('verify')) return 'verify_email';
@@ -119,11 +120,13 @@ export function buildOtpEmailHtml({ recipientEmail, userName, otp, purpose }) {
   const purposeLabel =
     purpose === 'register'
       ? 'Account Registration Verification'
-      : purpose === 'admin_verification'
-        ? 'Administrator Security Verification'
-        : purpose === 'verify_email'
-          ? 'Email Ownership Verification'
-          : 'Secure Sign-In Verification';
+      : purpose === 'password_reset'
+        ? 'Password Reset Verification'
+        : purpose === 'admin_verification'
+          ? 'Administrator Security Verification'
+          : purpose === 'verify_email'
+            ? 'Email Ownership Verification'
+            : 'Secure Sign-In Verification';
 
   const html = `
     <!DOCTYPE html>
@@ -411,16 +414,19 @@ export async function requestEmailOtpChallenge({
     ON CONFLICT(rate_key) DO UPDATE SET window_start = excluded.window_start, count = 1
   `).run(cooldownKey, now);
 
-  // Account eligibility check without leaking email existence on login
+  // Account eligibility check without leaking email existence on login or password_reset
   const existingUser = findUserAccountByEmail(db, cleanEmail, env);
-  if (canonicalPurpose === 'login') {
-    const isEligible =
-      Boolean(existingUser) &&
-      Boolean(existingUser.isVerified) &&
-      (!existingUser.staffWorker || existingUser.status === 'Active');
+  if (canonicalPurpose === 'login' || canonicalPurpose === 'password_reset') {
+    const isEligible = canonicalPurpose === 'password_reset'
+      ? Boolean(existingUser)
+      : (
+          Boolean(existingUser) &&
+          Boolean(existingUser.isVerified) &&
+          (!existingUser.staffWorker || existingUser.status === 'Active')
+        );
 
     if (!isEligible) {
-      logAudit(db, cleanEmail, 'OTP_REQUEST_GENERIC', 'Processed login OTP request for ineligible/unregistered email');
+      logAudit(db, cleanEmail, 'OTP_REQUEST_GENERIC', `Processed ${canonicalPurpose} OTP request for ineligible/unregistered email`);
       return {
         ok: true,
         status: 200,
@@ -667,13 +673,14 @@ export function verifyEmailOtpChallenge({
     }
 
     // Atomic single-use OTP consumption (signed verificationToken works across serverless containers!)
-    const verificationExpiresAt = canonicalPurpose === 'register' ? now + VERIFICATION_TOKEN_TTL_MS : null;
-    const verificationToken = canonicalPurpose === 'register'
+    const needsVerificationToken = canonicalPurpose === 'register' || canonicalPurpose === 'password_reset';
+    const verificationExpiresAt = needsVerificationToken ? now + VERIFICATION_TOKEN_TTL_MS : null;
+    const verificationToken = needsVerificationToken
       ? signTokenPayload(secret, {
           v: 1,
           id: challenge.id,
           email: cleanEmail,
-          purpose: 'register',
+          purpose: canonicalPurpose,
           expiresAt: verificationExpiresAt,
           nonce: crypto.randomBytes(12).toString('hex')
         })
@@ -695,8 +702,15 @@ export function verifyEmailOtpChallenge({
     }
 
     // Handle purpose outcomes inside the atomic flow
-    if (canonicalPurpose === 'register') {
-      logAudit(db, cleanEmail, 'OTP_VERIFIED_REGISTER', 'Email verified via 6-digit OTP for registration');
+    if (canonicalPurpose === 'register' || canonicalPurpose === 'password_reset') {
+      logAudit(
+        db,
+        cleanEmail,
+        canonicalPurpose === 'password_reset' ? 'OTP_VERIFIED_PASSWORD_RESET' : 'OTP_VERIFIED_REGISTER',
+        canonicalPurpose === 'password_reset'
+          ? 'Email verified via 6-digit OTP for password reset'
+          : 'Email verified via 6-digit OTP for registration'
+      );
       db.exec('COMMIT');
       return {
         ok: true,
@@ -704,7 +718,9 @@ export function verifyEmailOtpChallenge({
         verified: true,
         purpose: canonicalPurpose,
         verificationToken,
-        message: 'Email verified successfully.'
+        message: canonicalPurpose === 'password_reset'
+          ? 'Reset code verified. Enter your new password.'
+          : 'Email verified successfully.'
       };
     }
 
